@@ -65,22 +65,25 @@ enum DDC {
   }
   // Access only on the serial display queue. A failed preflight must never switch inputs.
   static var attempted = false
-  static func switchTo(_ p: Profile, home: Bool) throws -> String {
+  static func switchTo(
+    _ p: Profile, home: Bool, execute: ([String]) throws -> String = run,
+    settle: () -> Void = { Thread.sleep(forTimeInterval: 2) }
+  ) throws -> String {
     guard p.validMonitor else { throw Failure("Check the serial and input numbers.") }
     let base = ["display", "serial=" + p.serial]
     let target = home ? p.home : p.away
     if home && !attempted { return "Display unchanged." }
     if !home {
       attempted = false
-      let current = try run(base + ["get", "input"])
+      let current = try execute(base + ["get", "input"])
       guard Int(current) == Int(p.home) else {
         throw Failure("Current input differs from the Mac input. No switch attempted.")
       }
     }
     attempted = !home
-    _ = try run(base + ["set", "input", target])
-    Thread.sleep(forTimeInterval: 2)
-    let actual = try run(base + ["get", "input"])
+    _ = try execute(base + ["set", "input", target])
+    settle()
+    let actual = try execute(base + ["get", "input"])
     guard Int(actual) == Int(target) else {
       throw Failure("Requested input \(target), display reported \(actual).")
     }

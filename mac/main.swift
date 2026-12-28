@@ -15,6 +15,7 @@ import SwiftUI
       desk.engine.connect(address, test: true, hid: false)
       return
     }
+    installMenus()
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 824, height: 632),
       styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -34,6 +35,37 @@ import SwiftUI
     }
     item.menu = menu
     show()
+  }
+  private func installMenus() {
+    let root = NSMenu()
+    func submenu(_ title: String) -> NSMenu {
+      let entry = root.addItem(withTitle: title, action: nil, keyEquivalent: "")
+      let child = NSMenu(title: title)
+      entry.submenu = child
+      return child
+    }
+    let app = submenu("KeyRaft")
+    app.addItem(withTitle: "Show KeyRaft", action: #selector(show), keyEquivalent: "0").target =
+      self
+    app.addItem(
+      withTitle: "Hide KeyRaft", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    app.addItem(.separator())
+    app.addItem(withTitle: "Quit KeyRaft", action: #selector(quit), keyEquivalent: "q").target =
+      self
+    let edit = submenu("Edit")
+    for (name, action, key) in [
+      ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+      ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
+    ] {
+      edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
+    }
+    let windows = submenu("Window")
+    windows.addItem(
+      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windows.addItem(
+      withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    NSApp.windowsMenu = windows
+    NSApp.mainMenu = root
   }
   @objc func show() {
     NSApp.activate(ignoringOtherApps: true)
@@ -74,7 +106,29 @@ MainActor.assumeIsolated {
     precondition(!Profile(address: "invalid").valid)
     precondition(!Profile(serial: "x", home: "15", away: "15").validMonitor)
     precondition(!Profile(serial: "x", away: "0").validMonitor)
-    print("Profile checks passed")
+    var writes: [String] = []
+    var input = "15"
+    let fake: ([String]) throws -> String = { args in
+      if args.contains("set") {
+        input = args.last!
+        writes.append(input)
+      }
+      return input
+    }
+    func change(_ home: Bool) throws {
+      _ = try DDC.switchTo(target, home: home, execute: fake, settle: {})
+    }
+    try! change(false)
+    try! change(true)
+    precondition(writes == ["17", "15"])
+    input = "6"
+    do {
+      try change(false)
+      fatalError("Unexpected change from an unknown input")
+    } catch {}
+    try! change(true)
+    precondition(writes.count == 2)
+    print("Profile and monitor round-trip checks passed")
     exit(0)
   }
   if CommandLine.arguments.contains("--art") {
