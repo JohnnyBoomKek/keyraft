@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.johnnyboomkek.keyraft</string>
+<key>CFBundleExecutable</key><string>KeyRaft</string>
+<key>CFBundleName</key><string>KeyRaft</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleIconFile</key><string>KeyRaft</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Connect to the paired device you select for keyboard and mouse sharing.</string>
+</dict></plist>

@@ -1,0 +1,19 @@
+# Compatibility and next tests
+
+KeyRaft is a source preview. A green build does not certify a particular Bluetooth radio or display.
+
+| Component | Evidence | Remaining checks |
+| --- | --- | --- |
+| Apple Silicon → Linux | Original prototype delivered motion, clicks and keyboard events to a Hyprland test window. The public Rust receiver exchanged real Bluetooth packets with the prototype Mac client. | More keyboards, input layouts, long sessions and sleep recovery |
+| Mac app | Native UI, local build, mapping tests and profile validation | New machines require their own Bluetooth and Accessibility grants |
+| Linux | x86-64, BlueZ, Hyprland, writable uinput | GNOME, KDE, multiple seats, more adapters |
+| Monitor | Samsung Odyssey G61SD accepted 5, 6 and 15 in manual DDC tests | Complete automatic cycle with two live displays, docks and other firmware |
+| Direct HID | Report mappings tested in software | Pairing, motion, key release and reconnect on each host |
+
+## Help test a setup
+
+Use [the report form](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose). Include macOS and Linux versions, desktop, transport, what worked and the first failing step. For monitors, include model, firmware, cable path, input numbers and whether switching back worked. Omit addresses, serials and private logs.
+
+## Roadmap
+
+First improve reconnect recovery and make a clean build reproducible on a second desk. Next add guided display calibration and independent per-device hotkeys. For HID, prioritize paired Linux hosts, service discovery, descriptor validation, a complete control channel, and reliable all-keys-up handling. Test tablets and consoles individually before listing support. Packaging and notarization follow repeatable installation tests.

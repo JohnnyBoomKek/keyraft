@@ -1,0 +1,325 @@
+import SwiftUI
+
+struct PillButton: ButtonStyle {
+  var primary: Bool = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 15).frame(
+      height: 37
+    ).foregroundStyle(primary ? Color.ink : Color.primary).background(
+      primary ? Color.sea : Color.secondary.opacity(0.11), in: RoundedRectangle(cornerRadius: 10)
+    ).opacity(configuration.isPressed ? 0.65 : 1)
+  }
+}
+extension View {
+  func card() -> some View {
+    padding(18).frame(maxWidth: .infinity, alignment: .leading).background(
+      Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 15)
+    ).overlay(RoundedRectangle(cornerRadius: 15).stroke(.secondary.opacity(0.13)))
+  }
+}
+struct Dashboard: View {
+  @ObservedObject var d: Desk
+  @Environment(\.colorScheme) var scheme
+  var accent: Color { scheme == .dark ? .sea : .fern }
+  var body: some View {
+    HStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 10) {
+          Mark().frame(width: 34, height: 34)
+          Text("KeyRaft").font(.system(size: 21, weight: .bold, design: .rounded))
+        }.padding(.leading, 9).padding(.bottom, 32)
+        ForEach(Page.allCases, id: \.self) { item in
+          Button {
+            d.page = item
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: item.icon).frame(width: 17)
+              Text(item.rawValue).fontWeight(.medium)
+              Spacer()
+            }.padding(.horizontal, 13).frame(height: 40).foregroundColor(
+              item == d.page ? .sea : .white.opacity(0.76)
+            ).background(
+              item == d.page ? Color.sea.opacity(0.12) : .clear,
+              in: RoundedRectangle(cornerRadius: 10)
+            ).contentShape(Rectangle())
+          }.buttonStyle(.plain).disabled(!d.idle || d.busy)
+        }
+        Spacer()
+        VStack(alignment: .leading, spacing: 9) {
+          Text("RETURN TO MAC").font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.6))
+          HStack {
+            ForEach(["⌃", "⇧", "Esc"], id: \.self) { key in
+              Text(key).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 8).frame(
+                height: 25
+              ).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+          }
+        }.padding(10).accessibilityElement(children: .ignore).accessibilityLabel(
+          "Control Shift Escape to return to Mac")
+      }.font(.system(size: 14)).padding(.horizontal, 15).padding(.vertical, 27).frame(width: 192)
+        .foregroundStyle(.white).background(Color.ink)
+      VStack(alignment: .leading, spacing: 18) {
+        HStack {
+          Text(d.page.rawValue).font(.system(size: 27, weight: .bold, design: .rounded))
+          Spacer()
+          HStack(spacing: 7) {
+            Circle().fill(d.idle ? accent : Color.orange).frame(width: 7, height: 7)
+            Text(d.badge).font(.system(size: 12, weight: .semibold))
+          }.padding(.vertical, 6).padding(.horizontal, 11).background(
+            accent.opacity(0.1), in: Capsule())
+        }
+        if d.page == .desk {
+          desk
+        } else {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+              switch d.page {
+              case .setup: setup
+              case .display: display
+              case .input: input
+              case .desk: EmptyView()
+              }
+            }.padding(1).padding(.bottom, 14)
+          }.disabled(!d.idle || d.busy)
+        }
+        Spacer(minLength: 0)
+      }.padding(29).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }.frame(width: 824, height: 632).tint(accent)
+      .alert("Enable display switching?", isPresented: $d.askDisplay) {
+        Button("Cancel", role: .cancel) {}
+        Button("Enable") { d.profiles[d.index].monitor = true }
+      } message: {
+        Text(
+          "Keep the monitor’s physical input selector within reach. Some displays stop responding after switching away from the Mac."
+        )
+      }
+      .alert("Remove this profile?", isPresented: $d.askRemove) {
+        Button("Cancel", role: .cancel) {}
+        Button("Remove", role: .destructive) {
+          let old = d.index
+          d.index = 0
+          d.profiles.remove(at: old)
+        }
+      }
+      .alert("Share with this HID host?", isPresented: $d.confirmDirect) {
+        Button("Cancel", role: .cancel) {}
+        Button("Connect") { d.start(test: false) }
+      } message: {
+        Text(
+          "Experimental. Confirm that \(d.p.name) is the intended device. Control + Shift + Escape releases input."
+        )
+      }
+  }
+  var profilePicker: some View {
+    Picker("Destination", selection: Binding(get: { d.index }, set: { d.choose($0) })) {
+      ForEach(d.profiles.indices, id: \.self) { i in Text(d.profiles[i].name).tag(i) }
+    }.labelsHidden().frame(maxWidth: 185).disabled(!d.idle || d.busy)
+  }
+  func row(_ icon: String, _ title: String, _ detail: String) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: icon).font(.system(size: 17)).foregroundStyle(accent).frame(
+        width: 33, height: 33
+      ).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).fontWeight(.semibold).lineLimit(1)
+        Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(
+          horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 4)
+    }
+  }
+  @ViewBuilder var desk: some View {
+    RouteArt(active: d.active, hid: d.p.hid).frame(height: 206)
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        row(
+          "antenna.radiowaves.left.and.right",
+          d.p.valid ? (d.profiles.count > 1 ? "Destination" : d.p.name) : "Choose a device",
+          d.p.hid ? "Direct HID · Experimental" : "Bluetooth · Linux receiver")
+        if d.profiles.count > 1 { profilePicker }
+      }
+      Divider()
+      HStack {
+        row(
+          d.p.monitor ? "display" : "keyboard",
+          d.p.monitor ? "Input and display" : "Keyboard and mouse",
+          d.p.monitor ? "Switch monitor after connecting" : "Keep both screens as they are")
+        Button("Edit") { d.page = .display }.disabled(!d.idle || d.busy)
+      }
+    }.card()
+    HStack {
+      Button {
+        d.toggle()
+      } label: {
+        Label(
+          !d.idle
+            ? "Return to Mac"
+            : !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input",
+          systemImage: d.idle ? "arrow.up.right" : "arrow.uturn.backward")
+      }.buttonStyle(PillButton(primary: true)).disabled(d.busy && d.idle)
+      if d.p.valid && d.idle {
+        Button("Test link") { d.start(test: true) }.buttonStyle(PillButton()).disabled(d.busy)
+      }
+      Spacer()
+      if d.shortcut != 0 {
+        Text(d.shortcutName).font(.system(size: 13, weight: .medium, design: .monospaced))
+          .foregroundStyle(.secondary)
+      }
+    }
+    VStack(alignment: .leading, spacing: 5) {
+      Text(
+        d.message.isEmpty
+          ? (d.p.valid
+            ? "Test the connection before you share."
+            : "Start with a paired computer. You can test without sharing input.") : d.message)
+      if !d.displayMessage.isEmpty { Text(d.displayMessage).lineLimit(2) }
+    }.font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+    Spacer(minLength: 0)
+    Divider()
+    HStack(spacing: 7) {
+      Image(systemName: d.trusted ? "checkmark.shield" : "lock")
+      Text(d.trusted ? "Accessibility allowed" : "Accessibility needed for sharing")
+      Spacer()
+      Button("Controls") { d.page = .input }.buttonStyle(.plain).foregroundStyle(accent).disabled(
+        !d.idle)
+    }.font(.caption).foregroundStyle(.secondary)
+  }
+  @ViewBuilder var setup: some View {
+    HStack {
+      profilePicker
+      Spacer()
+      Button("Add profile") {
+        d.profiles.append(Profile(name: "Device \(d.profiles.count+1)"))
+        d.choose(d.profiles.count - 1)
+      }
+      Button("Remove") { d.askRemove = true }.disabled(d.profiles.count == 1)
+    }
+    VStack(alignment: .leading, spacing: 13) {
+      LabeledContent("Profile name") {
+        TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
+      }
+      Picker("Connection", selection: $d.profiles[d.index].hid) {
+        Text("Linux receiver").tag(false)
+        Text("Direct HID · Lab").tag(true)
+      }.pickerStyle(.segmented)
+      Text(
+        d.p.hid
+          ? "Experimental Classic Bluetooth for an already paired HID host. Compatibility is unverified."
+          : "Pair both computers, then start the receiver on Linux. The setup guide has the commands."
+      ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Button("Bluetooth settings") {
+          NSWorkspace.shared.open(
+            URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+        }
+        Button("Load paired devices") { d.devices = KRBridge.paired() }
+      }
+      if !d.devices.isEmpty {
+        Menu("Choose paired device") {
+          ForEach(d.devices, id: \.self) { device in
+            Button(device["name"] ?? "Device") {
+              d.profiles[d.index].address = device["address"] ?? ""
+              d.profiles[d.index].name = device["name"] ?? "Device"
+            }
+          }
+        }
+      }
+      LabeledContent("Bluetooth address") {
+        TextField(
+          "Bluetooth address", text: $d.profiles[d.index].address, prompt: Text("02:11:22:33:44:55")
+        ).font(.system(.body, design: .monospaced)).frame(width: 235)
+      }
+    }.textFieldStyle(.roundedBorder).card()
+    HStack {
+      row(
+        "hand.raised", d.trusted ? "Accessibility allowed" : "Allow Accessibility",
+        "Needed to route input during sharing.")
+      if !d.trusted { Button("Allow") { KRBridge.requestAccess() } }
+    }.card()
+    HStack {
+      Button("Go to my desk") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
+        !d.p.valid)
+      Spacer()
+      Link(
+        "Setup guide ↗",
+        destination: URL(
+          string: "https://github.com/JohnnyBoomKek/keyraft/blob/main/docs/setup.md")!)
+    }
+  }
+  @ViewBuilder var display: some View {
+    profilePicker
+    VStack(alignment: .leading, spacing: 13) {
+      HStack {
+        row("display", "Follow input sharing", "The Mac sends DDC/CI commands after connecting.")
+        Toggle(
+          "Follow",
+          isOn: Binding(
+            get: { d.p.monitor },
+            set: { if $0 { d.askDisplay = true } else { d.profiles[d.index].monitor = false } })
+        ).toggleStyle(.switch).labelsHidden()
+      }
+      Divider()
+      Text("Install m1ddc, then list your displays. Enter a serial to read its current input.")
+        .foregroundStyle(.secondary)
+      LabeledContent("Monitor serial") {
+        TextField("From List displays", text: $d.profiles[d.index].serial).frame(width: 225)
+      }
+      HStack {
+        Text("Mac input")
+        TextField("Mac", text: $d.profiles[d.index].home).frame(width: 64)
+        Spacer()
+        Text("Destination input")
+        TextField("Destination", text: $d.profiles[d.index].away).frame(width: 64)
+      }
+      HStack {
+        Button(d.p.serial.isEmpty ? "List displays" : "Read input") { d.inspect() }
+        Menu("Presets") {
+          Button("Standard · DP to HDMI 1") {
+            d.profiles[d.index].home = "15"
+            d.profiles[d.index].away = "17"
+          }
+          Button("Odyssey · DP to HDMI 1") {
+            d.profiles[d.index].home = "15"
+            d.profiles[d.index].away = "5"
+          }
+          Button("Odyssey · DP to HDMI 2") {
+            d.profiles[d.index].home = "15"
+            d.profiles[d.index].away = "6"
+          }
+        }.frame(width: 120)
+      }
+      if !d.displayMessage.isEmpty { Text(d.displayMessage).textSelection(.enabled).font(.callout) }
+    }.textFieldStyle(.roundedBorder).card()
+    Text("Codes vary by firmware. Check both values with the monitor’s own controls first.")
+      .foregroundStyle(.secondary)
+    Link(
+      "Monitor guide ↗",
+      destination: URL(
+        string: "https://github.com/JohnnyBoomKek/keyraft/blob/main/docs/displays.md")!)
+  }
+  @ViewBuilder var input: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      row("command", "Global shortcut", "Toggle the selected profile while KeyRaft is running.")
+      Picker("Shortcut", selection: $d.shortcut) {
+        Text("Off").tag(0)
+        ForEach(1...9, id: \.self) { Text("Control + Shift + \($0)").tag($0) }
+      }.onChange(of: d.shortcut) { _, _ in d.applyShortcut() }
+      if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
+      Divider()
+      row("escape", "Emergency release", "Control + Shift + Escape always stays local.")
+    }.card()
+    profilePicker
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Text("Pointer speed")
+        Spacer()
+        Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
+      }
+      Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
+      Toggle("Reverse scrolling", isOn: $d.profiles[d.index].invert)
+    }.card()
+    Text("Settings save automatically on this Mac.").foregroundStyle(.secondary)
+  }
+}

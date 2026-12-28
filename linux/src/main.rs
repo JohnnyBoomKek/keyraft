@@ -1,0 +1,220 @@
+use evdev::{
+    uinput::VirtualDevice as Device, AttributeSet, InputEvent as Event, KeyCode as Key,
+    RelativeAxisCode as Axis,
+};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    mem::size_of,
+    os::fd::{AsRawFd, FromRawFd},
+};
+#[repr(C)]
+#[derive(Default)]
+struct Addr {
+    family: u16,
+    psm: u16,
+    addr: [u8; 6],
+    cid: u16,
+    kind: u8,
+    pad: u8,
+}
+fn check(n: i32) -> io::Result<i32> {
+    if n < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(n)
+    }
+}
+fn devices() -> io::Result<(Device, Device)> {
+    let keys = AttributeSet::from_iter(
+        (1..=111)
+            .filter(|k| !matches!(k, 84 | 85 | 94 | 95))
+            .chain(125..=126)
+            .map(Key),
+    );
+    let kb = Device::builder()?
+        .name("KeyRaft Keyboard")
+        .with_keys(&keys)?
+        .build()?;
+    let mouse = Device::builder()?
+        .name("KeyRaft Mouse")
+        .with_keys(&AttributeSet::from_iter((272..=276).map(Key)))?
+        .with_relative_axes(&AttributeSet::from_iter([
+            Axis(0),
+            Axis(1),
+            Axis(6),
+            Axis(8),
+        ]))?
+        .build()?;
+    Ok((kb, mouse))
+}
+fn session(mut stream: File) -> io::Result<()> {
+    let timeout = libc::timeval {
+        tv_sec: 2,
+        tv_usec: 0,
+    };
+    unsafe {
+        for option in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
+            check(libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                &timeout as *const _ as _,
+                size_of::<libc::timeval>() as _,
+            ))?;
+        }
+    }
+    let mut hello = [0; 9];
+    if stream.read(&mut hello)? != 8 || hello[..8] != [0, 1, 0, 0, 0, 0, 0, 0] {
+        return Ok(());
+    }
+    let (mut keyboard, mut mouse) = devices()?;
+    stream.write_all(b"OK")?;
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = stream.read(&mut buf)?;
+        if n == 0 || n % 8 != 0 {
+            eprintln!("Closed, final packet size {n}");
+            break;
+        }
+        for data in buf[..n].as_chunks::<8>().0 {
+            let code = u16::from_le_bytes([data[2], data[3]]);
+            let v = i32::from_le_bytes(data[4..8].try_into().unwrap());
+            if data[1] != 1 {
+                return Ok(());
+            }
+            match data[0] {
+                0 if code == 0 && v == 0 => stream.write_all(b"OK")?,
+                1 if matches!(code, 1..=111 | 125 | 126) && matches!(v, 0 | 1) => {
+                    keyboard.emit(&[Event::new(1, code, v)])?
+                }
+                1 if (272..=276).contains(&code) && matches!(v, 0 | 1) => {
+                    mouse.emit(&[Event::new(1, code, v)])?
+                }
+                2 if matches!(code, 6 | 8) => {
+                    mouse.emit(&[Event::new(2, code, v.clamp(-100, 100))])?
+                }
+                3 => mouse.emit(&[
+                    Event::new(2, 0, code as i16 as i32),
+                    Event::new(2, 1, v.clamp(-32768, 32767)),
+                ])?,
+                _ => return Ok(()),
+            }
+        }
+    }
+    Ok(())
+}
+fn parse_address(value: &str) -> io::Result<[u8; 6]> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a Bluetooth address like 02:11:22:33:44:55",
+        )
+    };
+    let mut result = [0; 6];
+    let mut parts = value.split(':');
+    for byte in result.iter_mut().rev() {
+        let part = parts.next().ok_or_else(invalid)?;
+        if part.len() != 2 || !part.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid());
+        }
+        *byte = u8::from_str_radix(part, 16).map_err(|_| invalid())?;
+    }
+    if parts.next().is_some() || result == [0; 6] || result == [255; 6] {
+        return Err(invalid());
+    }
+    Ok(result)
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["--check"] {
+        let _pair = devices()?;
+        println!("Virtual keyboard and mouse created successfully");
+        return Ok(());
+    }
+    if args.is_empty() || args == ["--help"] {
+        println!("keyraft --check | keyraft MAC_ADDRESS [--disconnect-on-exit]");
+        return Ok(());
+    }
+    let allowed = parse_address(&args[0])?;
+    let disconnect = args.get(1).is_some_and(|s| s == "--disconnect-on-exit");
+    if args.len() > 1 + usize::from(disconnect) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Unknown argument",
+        ));
+    }
+    let addr = Addr {
+        family: libc::AF_BLUETOOTH as u16,
+        psm: 0x1009u16.to_le(),
+        ..Default::default()
+    };
+    unsafe {
+        let fd = check(libc::socket(
+            libc::AF_BLUETOOTH,
+            libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC,
+            0,
+        ))?;
+        let security = [3u8, 0]; // BT_SECURITY_HIGH: authenticated, encrypted link
+        check(libc::setsockopt(fd, 274, 4, security.as_ptr() as _, 2))?;
+        check(libc::bind(
+            fd,
+            &addr as *const _ as _,
+            size_of::<Addr>() as _,
+        ))?;
+        check(libc::listen(fd, 1))?;
+        eprintln!("Waiting for paired Mac on L2CAP 0x1009");
+        loop {
+            let mut peer = Addr::default();
+            let mut len = size_of::<Addr>() as u32;
+            let conn =
+                File::from_raw_fd(check(libc::accept(fd, &mut peer as *mut _ as _, &mut len))?);
+            if peer.addr != allowed {
+                continue;
+            }
+            eprintln!("Paired sender connected");
+            if let Err(e) = session(conn) {
+                eprintln!("Session ended: {e}")
+            }
+            // macOS retains a stale PSM mapping until the peer link closes.
+            if disconnect {
+                let _ = std::process::Command::new("/usr/bin/bluetoothctl")
+                    .args(["disconnect", &args[0]])
+                    .output();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wire_order() {
+        assert_eq!(
+            parse_address("02:11:22:33:44:aB").unwrap(),
+            [171, 68, 51, 34, 17, 2]
+        );
+    }
+    #[test]
+    fn invalid_peers() {
+        for peer in [
+            "",
+            "00:00:00:00:00:00",
+            "02:11:22:33:44",
+            "FF:FF:FF:FF:FF:FF",
+            "02:11:22:33:44:GG",
+            "02:11:22:33:44:55:66",
+        ] {
+            assert!(parse_address(peer).is_err())
+        }
+    }
+    #[test]
+    fn rejects_invalid_handshake() {
+        use std::os::unix::net::UnixStream;
+        let (mut a, b) = UnixStream::pair().unwrap();
+        a.write_all(&[1, 1, 30, 0, 1, 0, 0, 0]).unwrap();
+        session(File::from(std::os::fd::OwnedFd::from(b))).unwrap();
+    }
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=KeyRaft Bluetooth input receiver
+PartOf=graphical-session.target
+After=bluetooth.target
+
+[Service]
+EnvironmentFile=%h/.config/keyraft/receiver.env
+ExecStart=%h/.local/bin/keyraft ${KEYRAFT_MAC} $KEYRAFT_OPTIONS
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

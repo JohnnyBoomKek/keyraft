@@ -1,0 +1,97 @@
+# Your first handoff
+
+Start with the laptop open and keep display switching off. A successful test ends with the Mac cursor moving again after **Control + Shift + Escape**.
+
+## Pair the computers
+
+Turn on Bluetooth on both machines. Both adapters need Bluetooth Classic. In macOS **System Settings → Bluetooth**, keep the panel open. On Linux, use your desktop’s Bluetooth panel or run these commands inside `bluetoothctl`.
+
+```text
+power on
+agent DisplayYesNo
+default-agent
+show
+scan bredr
+```
+
+The controller address in **show** belongs to Linux. Find the Mac in the discovery list and note its address. In the next example replace `02:11:22:33:44:55` with the Mac’s address.
+
+```text
+scan off
+pair 02:11:22:33:44:55
+info 02:11:22:33:44:55
+quit
+```
+
+Compare the numbers on both computers before accepting. Check for **Paired: yes**. An idle connection can show **Connected: no**.
+
+## Linux
+
+Install Git, a C linker, BlueZ and [Rust](https://rustup.rs/) 1.88 or newer. Use your normal desktop account.
+
+```sh
+git clone https://github.com/JohnnyBoomKek/keyraft.git
+cd keyraft/linux
+cargo build --release --locked
+./target/release/keyraft --check
+```
+
+The check creates and drops two virtual devices without pressing any keys. If it fails, check `ls -l /dev/uinput` and `test -w /dev/uinput && echo writable`. If the node is missing, your distribution may require loading the uinput module. Ask your administrator for a narrowly scoped active-seat permission if needed. Avoid granting all users access or running the receiver as root.
+
+Start the receiver in the foreground. Replace the example address with **the Mac’s address**.
+
+```sh
+./target/release/keyraft 02:11:22:33:44:55
+```
+
+Leave the terminal open. Look for the waiting message. If a second connection fails after a quick switch, wait a few seconds. The optional `--disconnect-on-exit` flag asks BlueZ to disconnect this peer after each session. That can interrupt other Bluetooth services between these two computers.
+
+## Mac
+
+Install a current Xcode with command line tools and Rust. Clone the repository on the Mac too.
+
+```sh
+git clone https://github.com/JohnnyBoomKek/keyraft.git
+cd keyraft
+./build.sh
+mkdir -p ~/Applications
+ditto build/KeyRaft.app ~/Applications/KeyRaft.app
+open ~/Applications/KeyRaft.app
+```
+
+Use one installed copy. This build is locally signed. Changes to the binary or location may require granting permission again.
+
+1. Open **Devices** and select **Linux receiver**. Click **Load paired devices**, allow Bluetooth, then choose the laptop. You can also type the **Linux controller address**.
+2. From **My desk**, click **Test link**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
+3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
+4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
+5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, choose a free Control + Shift + number to toggle your selected profile. Off is the default.
+
+## Start at login on Linux
+
+First stop the foreground receiver with Control + C on Linux. For desktops using the systemd graphical session target, run the following from the repository’s linux directory. Replace the example address before starting.
+
+```sh
+install -Dm755 target/release/keyraft ~/.local/bin/keyraft
+install -Dm644 keyraft.service ~/.config/systemd/user/keyraft.service
+mkdir -p ~/.config/keyraft
+printf 'KEYRAFT_MAC=02:11:22:33:44:55\nKEYRAFT_OPTIONS=\n' > ~/.config/keyraft/receiver.env
+systemctl --user daemon-reload
+systemctl --user enable --now keyraft.service
+systemctl --user status keyraft.service
+```
+
+To opt into link teardown, set `KEYRAFT_OPTIONS=--disconnect-on-exit` and restart the service. To stop autostart, run `systemctl --user disable --now keyraft.service`.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| No laptop in the device list | Confirm Classic pairing in the OS and Bluetooth permission for the installed app. |
+| Address already in use | Stop the other receiver on PSM 0x1009. Run only one copy. |
+| Connects once | Wait for the previous channel to close. Try the optional disconnect flag. |
+| Test works but sharing fails | Check Accessibility, bring KeyRaft to the front and leave any secure password entry. |
+| Wrong letters | Match keyboard layouts. KeyRaft sends key positions. Media keys and gestures have limited support. |
+| Mac appears stuck | Press Control + Shift + Escape, or stop the receiver from Linux. For a monitor on the wrong input use its physical selector. |
+
+For a full uninstall, disable the user service, remove the installed receiver and unit, quit the menu bar app and remove KeyRaft from Applications and Accessibility. Unpair the computers if you no longer need their Bluetooth relationship.

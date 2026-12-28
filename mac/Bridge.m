@@ -1,0 +1,421 @@
+#import "Bridge.h"
+#import "HID.h"
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#import <IOBluetooth/IOBluetooth.h>
+extern uint16_t linux_key(uint16_t);
+extern uint64_t frame(uint8_t, uint16_t, int32_t);
+
+@interface KRBridge () <IOBluetoothL2CAPChannelDelegate> {
+  IOBluetoothL2CAPChannel *channel;
+  KRHID *direct;
+  NSPanel *panel;
+  BOOL ready, stopping, probe;
+  double last, started, wheel, horiz, dx, dy;
+  unsigned pending, acks;
+  CFMachPortRef tap;
+  CFRunLoopSourceRef source;
+  NSTimer *timer;
+  EventHotKeyRef toggle;
+  EventHandlerRef handler;
+}
+- (void)forward:(CGEventRef)e type:(CGEventType)t;
+- (void)send:(uint64_t)packet;
+- (void)end:(NSString *)message;
+@end
+
+static const UInt32 digits[] = {kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3,
+                                kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7,
+                                kVK_ANSI_8, kVK_ANSI_9};
+static OSStatus togglePressed(EventHandlerCallRef ref, EventRef event,
+                              void *context) {
+  EventHotKeyID key;
+  if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL,
+                        sizeof key, NULL, &key) ||
+      key.signature != 'KRft')
+    return eventNotHandledErr;
+  KRBridge *bridge = (__bridge KRBridge *)context;
+  if (bridge.shortcut)
+    bridge.shortcut();
+  return noErr;
+}
+static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
+                         CGEventRef event, void *context) {
+  KRBridge *bridge = (__bridge KRBridge *)context;
+  if (type == kCGEventTapDisabledByTimeout ||
+      type == kCGEventTapDisabledByUserInput || IsSecureEventInputEnabled()) {
+    [bridge end:@"Input released by macOS."];
+    return event;
+  }
+  if (type == kCGEventKeyDown) {
+    CGEventFlags combo = kCGEventFlagMaskControl | kCGEventFlagMaskShift;
+    int key = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    if ((CGEventGetFlags(event) & combo) == combo &&
+        (key == kVK_Escape || (bridge.hotKey > 0 && bridge.hotKey < 10 &&
+                               key == digits[bridge.hotKey]))) {
+      if (!CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat))
+        [bridge stop];
+      return NULL;
+    }
+  }
+  [bridge forward:event type:type];
+  return NULL;
+}
+@implementation KRBridge
++ (BOOL)trusted {
+  return AXIsProcessTrusted();
+}
++ (void)requestAccess {
+  AXIsProcessTrustedWithOptions(
+      (__bridge CFDictionaryRef)
+          @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES});
+}
++ (NSArray *)paired {
+  NSMutableArray *list = [NSMutableArray array];
+  for (IOBluetoothDevice *d in IOBluetoothDevice.pairedDevices) {
+    if (d.addressString)
+      [list addObject:@{
+        @"name" : d.name ?: @"Bluetooth device",
+        @"address" : d.addressString
+      }];
+  }
+  return list;
+}
+- (instancetype)init {
+  if ((self = [super init])) {
+    _sensitivity = 1;
+    stopping = YES;
+    NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSString *name in @[
+           NSWorkspaceSessionDidResignActiveNotification,
+           NSWorkspaceWillSleepNotification,
+           NSWorkspaceScreensDidSleepNotification
+         ])
+      [nc addObserver:self
+             selector:@selector(cancelSession:)
+                 name:name
+               object:nil];
+    [[NSDistributedNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(cancelSession:)
+               name:@"com.apple.screenIsLocked"
+             object:nil];
+    [NSNotificationCenter.defaultCenter
+        addObserver:self
+           selector:@selector(cancelSession:)
+               name:NSApplicationWillTerminateNotification
+             object:nil];
+  }
+  return self;
+}
+- (void)removeShortcut {
+  if (toggle) {
+    UnregisterEventHotKey(toggle);
+    toggle = NULL;
+  }
+}
+- (BOOL)registerShortcut {
+  [self removeShortcut];
+  if (!_hotKey)
+    return YES;
+  if (_hotKey < 1 || _hotKey > 9)
+    return NO;
+  EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
+  if (!handler && InstallApplicationEventHandler(
+                      togglePressed, 1, &spec, (__bridge void *)self, &handler))
+    return NO;
+  return RegisterEventHotKey(digits[_hotKey], controlKey | shiftKey,
+                             (EventHotKeyID){'KRft', 1},
+                             GetApplicationEventTarget(), 0, &toggle) == noErr;
+}
+- (void)stop {
+  [self end:@"Control returned to this Mac."];
+}
+- (void)cancelSession:(NSNotification *)n {
+  [self stop];
+}
+- (void)end:(NSString *)message {
+  if (stopping)
+    return;
+  stopping = YES;
+  [timer invalidate];
+  timer = nil;
+  if (tap) {
+    CGEventTapEnable(tap, false);
+    CFMachPortInvalidate(tap);
+    CFRelease(tap);
+    tap = NULL;
+  }
+  if (source) {
+    CFRunLoopRemoveSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+    CFRelease(source);
+    source = NULL;
+  }
+  if (ready) {
+    CGAssociateMouseAndMouseCursorPosition(true);
+    CGDisplayShowCursor(kCGDirectMainDisplay);
+    ready = NO;
+  }
+  [panel orderOut:nil];
+  panel = nil;
+  [direct close];
+  direct = nil;
+  [channel closeChannel];
+  channel = nil;
+  if (_changed)
+    _changed(@"idle", message);
+}
+- (void)showIndicator {
+  NSRect r = NSScreen.mainScreen.visibleFrame;
+  panel = [[NSPanel alloc]
+      initWithContentRect:NSMakeRect(NSMidX(r) - 194, NSMaxY(r) - 58, 388, 42)
+                styleMask:NSWindowStyleMaskBorderless |
+                          NSWindowStyleMaskNonactivatingPanel
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  panel.hidesOnDeactivate = NO;
+  panel.level = NSStatusWindowLevel;
+  panel.ignoresMouseEvents = YES;
+  panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                             NSWindowCollectionBehaviorFullScreenAuxiliary;
+  panel.opaque = NO;
+  panel.backgroundColor = NSColor.clearColor;
+  NSView *v = panel.contentView;
+  v.wantsLayer = YES;
+  v.layer.cornerRadius = 17;
+  v.layer.backgroundColor =
+      [NSColor colorWithSRGBRed:.055 green:.13 blue:.15 alpha:.96].CGColor;
+  NSTextField *label = [NSTextField
+      labelWithString:@"●   KeyRaft sharing      ⌃ ⇧ Esc  to return"];
+  label.textColor = [NSColor colorWithSRGBRed:.57 green:.99 blue:.82 alpha:1];
+  label.font = [NSFont boldSystemFontOfSize:14];
+  label.frame = NSMakeRect(5, 10, 378, 22);
+  label.alignment = NSTextAlignmentCenter;
+  [v addSubview:label];
+  [panel orderFrontRegardless];
+}
+- (BOOL)installFilter {
+  if (IsSecureEventInputEnabled() || !AXIsProcessTrusted())
+    return NO;
+  CGEventMask mask = 0;
+  const CGEventType types[] = {
+      kCGEventKeyDown,           kCGEventKeyUp,
+      kCGEventFlagsChanged,      kCGEventMouseMoved,
+      kCGEventLeftMouseDown,     kCGEventRightMouseDown,
+      kCGEventOtherMouseDown,    kCGEventLeftMouseUp,
+      kCGEventRightMouseUp,      kCGEventOtherMouseUp,
+      kCGEventLeftMouseDragged,  kCGEventRightMouseDragged,
+      kCGEventOtherMouseDragged, kCGEventScrollWheel};
+  for (unsigned i = 0; i < sizeof(types) / sizeof(*types); i++)
+    mask |= CGEventMaskBit(types[i]);
+  tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap,
+                         kCGEventTapOptionDefault, mask, filter,
+                         (__bridge void *)self);
+  if (!tap)
+    return NO;
+  source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+  if (!source)
+    return NO;
+  CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+  CGEventTapEnable(tap, true);
+  if (!CGEventTapIsEnabled(tap))
+    return NO;
+  if (!NSApp.active ||
+      CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess)
+    return NO;
+  ready = YES;
+  CGDisplayHideCursor(kCGDirectMainDisplay);
+  [self showIndicator];
+  _changed(@"active", @"Press Control + Shift + Escape to return.");
+  return YES;
+}
+- (void)forward:(CGEventRef)e type:(CGEventType)t {
+  if (!ready || stopping)
+    return;
+  switch (t) {
+  case kCGEventKeyDown:
+  case kCGEventKeyUp:
+  case kCGEventFlagsChanged: {
+    unsigned k = CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode);
+    if (t == kCGEventKeyDown &&
+        CGEventGetIntegerValueField(e, kCGKeyboardEventAutorepeat))
+      return;
+    if (k == kVK_CapsLock) {
+      if (t == kCGEventFlagsChanged) {
+        [self send:frame(1, 58, 1)];
+        [self send:frame(1, 58, 0)];
+      }
+      return;
+    }
+    uint16_t code = linux_key(k);
+    if (code)
+      [self send:frame(1, code,
+                       t == kCGEventFlagsChanged
+                           ? CGEventSourceKeyState(
+                                 kCGEventSourceStateHIDSystemState, k)
+                           : t == kCGEventKeyDown)];
+    break;
+  }
+  case kCGEventMouseMoved:
+  case kCGEventLeftMouseDragged:
+  case kCGEventRightMouseDragged:
+  case kCGEventOtherMouseDragged: {
+    int x = CGEventGetIntegerValueField(e, kCGMouseEventDeltaX),
+        y = CGEventGetIntegerValueField(e, kCGMouseEventDeltaY);
+    dx += x * _sensitivity;
+    dy += y * _sensitivity;
+    int mx = dx, my = dy;
+    dx -= mx;
+    dy -= my;
+    if (mx || my)
+      [self send:frame(3, mx, my)];
+    break;
+  }
+  case kCGEventScrollWheel: {
+    BOOL fine = CGEventGetIntegerValueField(e, kCGScrollWheelEventIsContinuous);
+    wheel +=
+        fine ? CGEventGetDoubleValueField(e,
+                                          kCGScrollWheelEventPointDeltaAxis1) /
+                   12
+             : CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis1);
+    horiz +=
+        fine ? CGEventGetDoubleValueField(e,
+                                          kCGScrollWheelEventPointDeltaAxis2) /
+                   12
+             : CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis2);
+    if ((int)wheel) {
+      [self send:frame(2, 8, (_invertScroll ? -1 : 1) * (int)wheel)];
+      wheel -= (int)wheel;
+    }
+    if ((int)horiz) {
+      [self send:frame(2, 6, (_invertScroll ? 1 : -1) * (int)horiz)];
+      horiz -= (int)horiz;
+    }
+    break;
+  }
+  default: {
+    unsigned b = CGEventGetIntegerValueField(e, kCGMouseEventButtonNumber);
+    if (b < 5)
+      [self send:frame(1, 272 + b,
+                       t == kCGEventLeftMouseDown ||
+                           t == kCGEventRightMouseDown ||
+                           t == kCGEventOtherMouseDown)];
+  }
+  }
+}
+- (void)send:(uint64_t)packet {
+  if (stopping)
+    return;
+  if (direct) {
+    if (![direct send:packet])
+      [self end:@"Direct HID disconnected."];
+    return;
+  }
+  if (pending >= 64) {
+    [self end:@"Bluetooth interrupted. Check the receiver and reconnect."];
+    return;
+  }
+  uint64_t *buf = malloc(8);
+  *buf = packet;
+  pending++;
+  if ([channel writeAsync:buf length:8 refcon:buf]) {
+    free(buf);
+    [self end:@"Bluetooth interrupted. Check the receiver and reconnect."];
+  }
+}
+- (void)l2capChannelWriteComplete:(IOBluetoothL2CAPChannel *)c
+                           refcon:(void *)p
+                           status:(IOReturn)s {
+  free(p);
+  if (c != channel)
+    return;
+  pending--;
+  if (s)
+    [self end:@"Bluetooth interrupted. Check the receiver and reconnect."];
+}
+- (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)c {
+  if (c == channel)
+    [self end:@"Bluetooth interrupted. Check the receiver and reconnect."];
+}
+- (void)l2capChannelData:(IOBluetoothL2CAPChannel *)c
+                    data:(void *)p
+                  length:(size_t)n {
+  if (stopping || c != channel || n != 2 || memcmp(p, "OK", 2))
+    return;
+  last = NSProcessInfo.processInfo.systemUptime;
+  if (probe) {
+    if (++acks == 4)
+      [self
+          end:[NSString
+                  stringWithFormat:@"Receiver ready · %.0f ms last round trip",
+                                   (last - started) * 1000]];
+    return;
+  }
+  if (!ready && ![self installFilter])
+    [self end:@"Bring KeyRaft to the front and check Accessibility. Secure "
+              @"input must be off."];
+}
+- (void)tick:(NSTimer *)t {
+  if (stopping)
+    return;
+  double now = NSProcessInfo.processInfo.systemUptime;
+  if ((!direct && now - last > 1.5) || (direct && !direct.connected) ||
+      (ready && (!CGEventTapIsEnabled(tap) || IsSecureEventInputEnabled()))) {
+    [self end:@"Session interrupted. Your Mac has control."];
+    return;
+  }
+  if (!direct) {
+    started = now;
+    [self send:frame(0, 0, 0)];
+  }
+}
+- (void)connect:(NSString *)address test:(BOOL)test hid:(BOOL)hid {
+  if (!stopping)
+    return;
+  stopping = NO;
+  probe = test;
+  acks = pending = 0;
+  dx = dy = horiz = wheel = 0;
+  if (!test && !AXIsProcessTrusted()) {
+    [self end:@"Allow Accessibility first."];
+    return;
+  }
+  IOBluetoothDevice *d = [IOBluetoothDevice deviceWithAddressString:address];
+  if (!d.isPaired) {
+    [self end:@"Pair this device in Bluetooth settings first."];
+    return;
+  }
+  if (hid) {
+    direct = [KRHID new];
+    if (![direct open:d]) {
+      [self end:@"HID host unavailable. Check pairing and host support."];
+      return;
+    }
+    if (test) {
+      [self end:@"HID channels opened. Test input separately."];
+      return;
+    }
+    if (![self installFilter]) {
+      [self end:@"Could not start the input filter."];
+      return;
+    }
+  } else {
+    IOBluetoothL2CAPChannel *out = nil;
+    IOReturn rc = [d openL2CAPChannelSync:&out withPSM:0x1009 delegate:self];
+    if (rc || !out || stopping) {
+      [out closeChannel];
+      [self end:@"Receiver unavailable. Wait a few seconds and check the Linux "
+                @"service."];
+      return;
+    }
+    channel = out;
+  }
+  last = NSProcessInfo.processInfo.systemUptime;
+  timer = [NSTimer scheduledTimerWithTimeInterval:0.25
+                                           target:self
+                                         selector:@selector(tick:)
+                                         userInfo:nil
+                                          repeats:YES];
+  [self tick:timer];
+}
+@end
