@@ -1,6 +1,8 @@
 # Your first handoff
 
-Start with the laptop open and keep display switching off. A successful test ends with the Mac cursor moving again after **Control + Shift + Escape**.
+Use the **sender** for the computer with the keyboard and mouse and the **receiver** for the one you want to control. This guide covers the macOS sender and Linux receiver.
+
+Keep both computers awake and leave automatic display switching off. If you share a monitor, use its physical selector to check each screen during setup. A successful test ends with the pointer moving on the sender again after **Control + Shift + Escape**.
 
 ## Pair the computers
 
@@ -48,7 +50,7 @@ Leave the terminal open. Look for the waiting message. If a second connection fa
 
 ## Mac
 
-Install a current Xcode with command line tools and Rust. Clone the repository on the Mac too.
+Use macOS 14 or later. Install a current Xcode with command line tools and Rust. Clone the repository on the sender too.
 
 ```sh
 git clone https://github.com/JohnnyBoomKek/keyraft.git
@@ -61,7 +63,7 @@ open ~/Applications/KeyRaft.app
 
 Use one installed copy. This build is locally signed. Changes to the binary or location may require granting permission again.
 
-1. Open **Devices** and select **Linux receiver**. Click **Load paired devices**, allow Bluetooth, then choose the laptop. You can also type the **Linux controller address**.
+1. Open **Devices** and select **Linux receiver**. Click **Load paired devices**, allow Bluetooth, then choose the computer you want to control. You can also type the **Linux controller address**.
 2. From **My desk**, click **Test link**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
 4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
@@ -87,7 +89,7 @@ To opt into link teardown, set `KEYRAFT_OPTIONS=--disconnect-on-exit` and restar
 
 | Symptom | Check |
 | --- | --- |
-| No laptop in the device list | Confirm Classic pairing in the OS and Bluetooth permission for the installed app. |
+| Receiver missing from the device list | Confirm Classic pairing in the OS and Bluetooth permission for the installed app. |
 | Address already in use | Stop the other receiver on PSM 0x1009. Run only one copy. |
 | Connects once | Wait for the previous channel to close. Try the optional disconnect flag. |
 | Test works but sharing fails | Check Accessibility, bring KeyRaft to the front and leave any secure password entry. |

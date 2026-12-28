@@ -10,6 +10,15 @@ KeyRaft is a source preview. A green build does not certify a particular Bluetoo
 | Monitor | Samsung Odyssey G61SD accepted 5, 6 and 15 in manual DDC tests | Complete automatic cycle with two live displays, docks and other firmware |
 | Direct HID | Report mappings tested in software | Pairing, motion, key release and reconnect on each host |
 
+## Monitor input codes
+
+| Example | DisplayPort | HDMI 1 | HDMI 2 |
+| --- | ---: | ---: | ---: |
+| Common DDC input values | 15 | 17 | 18 |
+| Samsung Odyssey G61SD reporting FALCON | 15 | 5 | 6 |
+
+These are decimal values. The tested unit accepted both HDMI codes and returned to DisplayPort. Model and firmware differences can change these values. Use the [display guide](displays.md) to check your own inputs.
+
 ## Help test a setup
 
 Use [the report form](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose). Include macOS and Linux versions, desktop, transport, what worked and the first failing step. For monitors, include model, firmware, cable path, input numbers and whether switching back worked. Omit addresses, serials and private logs.

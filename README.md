@@ -1,59 +1,41 @@
 # KeyRaft
 
-**Use your Mac’s keyboard and mouse on a nearby Linux computer over Bluetooth.** Each machine draws its own desktop. Keep both screens visible, or let a compatible monitor follow your input.
+**One keyboard and mouse for two computers.** Press a shortcut to send your input to a nearby computer over Bluetooth. Press it again to take control back. Each computer runs its own desktop, so there’s no video stream or Wi-Fi connection to set up.
 
-[Set up your first handoff](docs/setup.md) · [Switch one monitor](docs/displays.md) · [How it works](docs/design.md) · [Compatibility](docs/compatibility.md)
+[Get started](docs/setup.md) · [Check compatibility](docs/compatibility.md) · [Share a monitor](docs/displays.md) · [How it works](docs/design.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-dark.png">
-  <img src="docs/images/desk-light.png" width="824" alt="KeyRaft on the Mac with a Linux laptop selected, a connection test, and separate display controls">
+  <img src="docs/images/desk-light.png" width="824" alt="KeyRaft showing which computer has control, the selected destination, and options to test the connection or share input">
 </picture>
 
-*Native Mac interface with an example profile. The displayed latency is illustrative.*
+## Choose how you switch
 
-### Try it with two screens
+- **Two screens.** Keep a reference open on one computer while you work on the other. Switch the keyboard and mouse without moving a cable or changing either screen.
+- **One shared monitor.** Connect each computer to a separate video input. On a compatible display, [let KeyRaft switch the monitor](docs/displays.md) when you switch control.
+- **Several destinations.** Save a profile for each device. Choose one at a time, with its own pointer speed, scroll direction and display settings.
 
-1. Pair the Mac and Linux computer over Bluetooth Classic.
-2. Start the [Linux receiver](docs/setup.md#linux) with the Mac’s Bluetooth address.
-3. On the Mac, choose **Devices → Load paired devices** and select the Linux machine. Use **Test link** to verify the connection without forwarding input.
-4. Open a blank document on Linux. Click **Share input** on the Mac. Wait for the sharing banner, then move, click and type.
-5. Press **Control + Shift + Escape** to return to the Mac.
+## What you need
 
-Set a global toggle in **Controls**. Each device profile remembers pointer speed, scroll direction and optional monitor settings. Closing the window keeps the app in the menu bar.
+The **sender** is the computer your keyboard and mouse are connected to. The **receiver** is the computer you want to control.
 
-### Build from source
-
-This is an early source release. You need a recent Rust toolchain on both machines, Xcode on macOS and BlueZ with user access to `/dev/uinput` on Linux. Start with the [walkthrough](docs/setup.md) for prerequisites, pairing, autostart and recovery.
-
-**Mac** · macOS 14 or later, Apple Silicon recommended
-
-```sh
-git clone https://github.com/JohnnyBoomKek/keyraft.git
-cd keyraft
-./build.sh
-open build/KeyRaft.app
-```
-
-**Linux** · Rust 1.88 or newer
-
-```sh
-git clone https://github.com/JohnnyBoomKek/keyraft.git
-cd keyraft/linux
-cargo build --release --locked
-./target/release/keyraft --check
-```
-
-### What works today
-
-| Path | Status |
+| Role | Supported in this preview |
 | --- | --- |
-| Mac → Linux receiver | Primary path. The original desk setup used Apple Silicon and Hyprland on Wayland. |
-| Monitor switching | Optional and off by default. Uses [m1ddc](https://github.com/waydabber/m1ddc). Input codes and return switching vary by monitor. |
-| Direct Bluetooth HID | Experimental for already paired Classic HID hosts. No verified console, tablet or phone support yet. |
-| Screen, sound, clipboard and files | Stay on their respective machines. |
+| Sender | macOS 14 or later with Bluetooth Classic and Accessibility permission |
+| Receiver | Linux with Bluetooth Classic, BlueZ and access to `/dev/uinput` |
+| Optional display switching | A DDC/CI monitor and [m1ddc](https://github.com/waydabber/m1ddc) on the sender |
 
-### Before typing anything sensitive
+**Direct HID** is an experimental alternative for already paired Bluetooth Classic hosts. It aims to work without a receiver app. Compatibility with phones, tablets and consoles is unverified. See the [hardware test notes](docs/compatibility.md) before choosing this mode.
 
-The receiver acts like physical input hardware. Use a trusted computer and check which screen has control. The app uses macOS Accessibility permission to suppress ordinary local events during sharing. Protected shortcuts and system gestures may behave differently. Review the [security notes](SECURITY.md) and test the escape shortcut first.
+## Make your first switch
 
-[Report a working setup or a bug](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
+This is a source preview. Follow the [build and pairing guide](docs/setup.md) to install the app and receiver. Start with automatic display switching off.
+
+1. In **Devices**, select the paired receiver. On **My desk**, choose **Test link**. Your input stays local during the test.
+2. Open a blank document on the receiver. Click **Share input** on the sender and wait for the sharing banner.
+3. Move the pointer and type a few words. Press **Control + Shift + Escape** to return control to the sender.
+4. In **Controls**, choose a shortcut to toggle sharing. The emergency shortcut stays available even if you change the toggle.
+
+Only keyboard and pointer events cross the link during normal use, along with connection checks. Screens, audio, files and clipboards stay on their respective computers. Use trusted devices and confirm which computer has control before typing anything sensitive.
+
+[Security and recovery](SECURITY.md) · [Report a setup or bug](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)

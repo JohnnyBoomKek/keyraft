@@ -46,7 +46,7 @@ struct Dashboard: View {
         }
         Spacer()
         VStack(alignment: .leading, spacing: 9) {
-          Text("RETURN TO MAC").font(.system(size: 10, weight: .bold, design: .monospaced))
+          Text("RETURN CONTROL").font(.system(size: 10, weight: .bold, design: .monospaced))
             .foregroundStyle(.white.opacity(0.6))
           HStack {
             ForEach(["⌃", "⇧", "Esc"], id: \.self) { key in
@@ -56,7 +56,7 @@ struct Dashboard: View {
             }
           }
         }.padding(10).accessibilityElement(children: .ignore).accessibilityLabel(
-          "Control Shift Escape to return to Mac")
+          "Control Shift Escape to return control")
       }.font(.system(size: 14)).padding(.horizontal, 15).padding(.vertical, 27).frame(width: 192)
         .foregroundStyle(.white).background(Color.ink)
       VStack(alignment: .leading, spacing: 18) {
@@ -137,7 +137,7 @@ struct Dashboard: View {
         row(
           "antenna.radiowaves.left.and.right",
           d.p.valid ? (d.profiles.count > 1 ? "Destination" : d.p.name) : "Choose a device",
-          d.p.hid ? "Direct HID · Experimental" : "Bluetooth · Linux receiver")
+          d.p.hid ? "Direct HID · Experimental" : "Bluetooth · Receiver app")
         if d.profiles.count > 1 { profilePicker }
       }
       Divider()
@@ -155,7 +155,7 @@ struct Dashboard: View {
       } label: {
         Label(
           !d.idle
-            ? "Return to Mac"
+            ? "Return control"
             : !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input",
           systemImage: d.idle ? "arrow.up.right" : "arrow.uturn.backward")
       }.buttonStyle(PillButton(primary: true)).disabled(d.busy && d.idle)

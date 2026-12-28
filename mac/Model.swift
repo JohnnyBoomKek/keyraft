@@ -3,7 +3,7 @@ import SwiftUI
 
 struct Profile: Codable, Identifiable {
   var id = UUID()
-  var name = "Linux laptop"
+  var name = "Second computer"
   var address = ""
   var hid = false
   var speed = 1.0
@@ -118,7 +118,7 @@ enum DDC {
   var p: Profile { profiles[index] }
   var active: Bool { phase == "active" }
   var idle: Bool { phase == "idle" }
-  var badge: String { active ? "Sharing" : idle ? "On this Mac" : "Connecting" }
+  var badge: String { active ? "Sharing" : idle ? "Local control" : "Connecting" }
   var shortcutName: String { shortcut == 0 ? "Off" : "⌃ ⇧ \(shortcut)" }
   private var lastEnd = Date.distantPast
   private var switched: Profile?
@@ -133,12 +133,12 @@ enum DDC {
     profiles =
       demo
       ? [
-        Profile(name: "Studio laptop", address: "02:11:22:33:44:55"),
-        Profile(name: "Tablet", hid: true),
+        Profile(name: "Work computer", address: "02:11:22:33:44:55"),
+        Profile(name: "Test computer"),
       ] : ((loaded?.isEmpty == false) ? loaded! : [Profile()])
     trusted = demo || KRBridge.trusted()
     if demo {
-      message = "Receiver ready · 14 ms last round trip"
+      message = "Test the connection before you share."
       shortcut = 4
       return
     }

@@ -102,7 +102,7 @@ struct RouteArt: View {
               .foregroundColor(.white), at: CGPoint(x: x - 2, y: y - 6))
         }
         ctx.draw(
-          Text(right ? (hid ? "HID HOST" : "LINUX") : "THIS MAC").font(
+          Text(right ? (hid ? "HID HOST" : "RECEIVER") : "SENDER").font(
             .system(size: 10, weight: .bold, design: .monospaced)
           ).foregroundColor(edge), at: CGPoint(x: x, y: y + 66))
       }

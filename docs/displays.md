@@ -1,6 +1,6 @@
 # Let one monitor follow two computers
 
-Start with a working [keyboard and mouse handoff](setup.md). Leave the laptop open during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the Mac’s video cable. Each computer still renders its own desktop.
+Start with a working [keyboard and mouse handoff](setup.md). Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
 
 ## 1. Identify the display
 
@@ -24,12 +24,9 @@ m1ddc display serial=YOUR_SERIAL get input
 
 Return with the monitor controls and inspect Terminal. If the display disappears or the read fails, keep manual switching until you have confirmed a reliable return path.
 
-| Example | DisplayPort | HDMI 1 | HDMI 2 |
-| --- | ---: | ---: | ---: |
-| Common DDC input values | 15 | 17 | 18 |
-| One Samsung Odyssey G61SD reporting FALCON | 15 | 5 | 6 |
+Enter **decimal** input codes. For example, if the monitor reports 15 while showing the sender and 17 while showing the receiver, use 15 for **Mac input** and 17 for **Destination input**. Reverse the values if the cables are reversed.
 
-These are **decimal** examples. The tested Samsung acknowledged 5 and 6 and returned to 15. The PS5 picture was seen on HDMI 1. A readback alone does not prove a connected source is sending video. Firmware matters even within one model.
+Input codes can vary by firmware. Check the [tested monitor examples](compatibility.md#monitor-input-codes) if a preset does not work. Always confirm the picture on screen as well as the reported value.
 
 ## 3. Test a round trip
 
