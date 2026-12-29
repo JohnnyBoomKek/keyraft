@@ -281,34 +281,32 @@ struct Dashboard: View {
       .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
+  func welcomeChoice(_ kind: Desk.DeviceKind, _ icon: String, _ name: String, _ detail: String)
+    -> some View
+  {
+    Button {
+      d.addDevice(kind)
+    } label: {
+      row(icon, name, detail)
+    }.accessibilityLabel(name).accessibilityHint(detail)
+  }
+
   @ViewBuilder var welcome: some View {
     Text("What would you like to do?").font(.title2.bold())
     Text("Pick one to get started. You can add other devices later.")
       .foregroundStyle(.secondary)
     VStack(spacing: 17) {
-      Button {
-        d.addDevice(.linux)
-      } label: {
-        row(
-          "laptopcomputer", "Control a second computer",
-          "Use this keyboard and mouse with a Linux computer running KeyRaft.")
-      }
+      welcomeChoice(
+        .linux, "laptopcomputer", "Control a second computer",
+        "Use this keyboard and mouse with a Linux computer running KeyRaft.")
       Divider()
-      Button {
-        d.addDevice(.bluetooth)
-      } label: {
-        row(
-          "ipad", "Try a tablet or phone",
-          "Check whether your device accepts this Mac as a Bluetooth keyboard and mouse.")
-      }
+      welcomeChoice(
+        .bluetooth, "ipad", "Try a tablet or phone",
+        "Check whether your device accepts this Mac as a Bluetooth keyboard and mouse.")
       Divider()
-      Button {
-        d.addDevice(.video)
-      } label: {
-        row(
-          "display", "Switch to a console or another video source",
-          "Check whether KeyRaft can control your monitor. Your keyboard stays here.")
-      }
+      welcomeChoice(
+        .video, "display", "Switch to a console or another video source",
+        "Check whether KeyRaft can control your monitor. Your keyboard stays here.")
     }.buttonStyle(.plain).card()
     Label("Nothing switches during setup.", systemImage: "checkmark.shield")
       .foregroundStyle(.secondary)

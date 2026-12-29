@@ -23,6 +23,14 @@ func find(_ element: AnyObject, _ role: String, _ name: String) -> AnyObject? {
   return nil
 }
 
+@MainActor
+func report(_ element: AnyObject) {
+  let role = element.accessibilityRole?()?.rawValue ?? "?"
+  let name = (element as? NSObject).map { text($0, "accessibilityLabel") } ?? ""
+  FileHandle.standardError.write(Data("Test window: \(role) \(name)\n".utf8))
+  for child in element.accessibilityChildren?() ?? [] { report(child as AnyObject) }
+}
+
 MainActor.assumeIsolated {
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.finishLaunching()
@@ -37,6 +45,9 @@ MainActor.assumeIsolated {
   window.alphaValue = 0
   window.orderBack(nil)
   defer { window.orderOut(nil) }
+  host.layoutSubtreeIfNeeded()
+  window.display()
+  _ = window.accessibilityChildren()
 
   // Querying children starts lazy creation of the SwiftUI accessibility tree.
   @MainActor @discardableResult
@@ -47,6 +58,7 @@ MainActor.assumeIsolated {
       host.layoutSubtreeIfNeeded()
       if let match = find(host, role, name) { return match }
     } while Date() < deadline
+    report(host)
     fatalError("Missing \(role) named \(name) on \(desk.page.rawValue)")
   }
 
