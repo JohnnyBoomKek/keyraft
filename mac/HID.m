@@ -167,19 +167,66 @@ static NSDictionary *record(void) {
   disconnected = YES;
   live = NO;
 }
+// A control response includes its HIDP header. Only state already encoded
+// for this remote session belongs in a GET_REPORT reply.
+- (size_t)replyTo:(const uint8_t *)request
+           length:(size_t)n
+             into:(uint8_t *)reply {
+  memset(reply, 0, 10);
+  if (!n)
+    return 0;
+  uint8_t command = request[0];
+  if ((command & 0xf0) == 0x10) {
+    if (command == 0x15 && n == 1) {
+      disconnected = YES;
+      live = NO;
+    }
+    return 0; // HID_CONTROL has no handshake.
+  }
+  if (n == 1 && command == 0x60) {
+    reply[0] = 0xa0; // DATA, Other
+    reply[1] = 1;    // Report protocol
+    return 2;
+  }
+  if (n == 1 && command == 0x71)
+    return 1; // SET_PROTOCOL, Report
+  if (command == 0x41 || command == 0x49) {
+    BOOL sized = command == 0x49;
+    if (n != (sized ? 4 : 2)) {
+      reply[0] = 4;
+      return 1;
+    }
+    uint8_t reportID = request[1];
+    if (reportID != 1 && reportID != 2) {
+      reply[0] = 2;
+      return 1;
+    }
+    reply[0] = 0xa1; // DATA, Input
+    reply[1] = reportID;
+    reply[2] = reportID == 1 ? modifiers : buttons;
+    if (reportID == 1)
+      memcpy(reply + 4, keys, sizeof(keys));
+    size_t payload = reportID == 1 ? 9 : 5;
+    if (sized) {
+      size_t limit = request[2] | (request[3] << 8);
+      payload = MIN(payload, limit);
+    }
+    return 1 + payload;
+  }
+  reply[0] = 3; // Unsupported request, including Boot protocol.
+  return 1;
+}
 - (void)l2capChannelData:(IOBluetoothL2CAPChannel *)c
                     data:(void *)p
                   length:(size_t)n {
-  if (c != control || !n)
+  if (c != control || !n || disconnected || ![self matches:c.device])
     return;
-  uint8_t command = *(uint8_t *)p;
-  if (command == 0x15) {
+  uint8_t reply[10];
+  size_t len = [self replyTo:p length:n into:reply];
+  if (len && [c writeSync:reply length:len]) {
     disconnected = YES;
     live = NO;
-    return;
   }
-  uint8_t reply = command == 0x71 ? 0 : command == 0x60 ? 0xa1 : 3;
-  [c writeSync:&reply length:1];
 }
 - (void)l2capChannelWriteComplete:(IOBluetoothL2CAPChannel *)c
                            refcon:(void *)p
@@ -259,7 +306,28 @@ static uint8_t delta(int value) { return (uint8_t)MAX(-127, MIN(127, value)); }
   }
   [encoder encode:frame(1,42,1) into:r];
   if ([encoder encode:frame(1,30,1) into:r]!=10 || r[1]!=1 || r[2]!=2 || r[4]!=4) return NO;
-  [encoder encode:frame(1,42,0) into:r];
+  uint8_t keyboard[10];
+  memcpy(keyboard, r, sizeof(r));
+  if ([encoder replyTo:(uint8_t[]){0x60} length:1 into:r] != 2 ||
+      r[0] != 0xa0 || r[1] != 1 ||
+      [encoder replyTo:(uint8_t[]){0x71} length:1 into:r] != 1 || r[0] ||
+      [encoder replyTo:(uint8_t[]){0x70} length:1 into:r] != 1 || r[0] != 3 ||
+      [encoder replyTo:(uint8_t[]){0x41, 1} length:2 into:r] != 10 ||
+      memcmp(keyboard, r, 10) ||
+      [encoder replyTo:(uint8_t[]){0x49, 1, 3, 0} length:4 into:r] != 4 ||
+      memcmp(keyboard, r, 4) ||
+      [encoder replyTo:(uint8_t[]){0x49, 1, 0, 1} length:4 into:r] != 10 ||
+      [encoder replyTo:(uint8_t[]){0x49, 1} length:2 into:r] != 1 ||
+      r[0] != 4 ||
+      [encoder replyTo:(uint8_t[]){0x41, 3} length:2 into:r] != 1 || r[0] != 2)
+    return NO;
+  [encoder encode:frame(1, 272, 1) into:r];
+  [encoder encode:frame(3, 20, -12) into:r];
+  if ([encoder replyTo:(uint8_t[]){0x41, 2} length:2 into:r] != 6 ||
+      memcmp(r, (uint8_t[]){0xa1, 2, 1, 0, 0, 0}, 6))
+    return NO;
+  [encoder encode:frame(1, 272, 0) into:r];
+  [encoder encode:frame(1, 42, 0) into:r];
   [encoder encode:frame(1,30,0) into:r];
   return !r[2] && !r[4];
 }

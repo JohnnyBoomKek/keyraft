@@ -8,7 +8,7 @@ KeyRaft is a source preview. A green build does not certify a particular Bluetoo
 | Mac app | Native UI, local build, mapping tests and profile validation | New machines require their own Bluetooth and Accessibility grants |
 | Linux | x86-64, BlueZ, Hyprland. [Virtual desktop trials](hardware-tests.md#desktop-input-delivery) on GNOME and Plasma Wayland plus Xorg with two seats | Bluetooth on these additional desktops, physical multi-seat hardware, more adapters |
 | Monitor | Samsung Odyssey G61SD accepted 5, 6 and 15 in manual DDC tests | Complete automatic cycle with two live displays, docks and other firmware |
-| Direct HID | Linux discovered the Mac’s keyboard and mouse service but rejected its control connection. The same computer passed the receiver test. | Tablet pairing, motion, key release and reconnect on each host |
+| Direct HID | The system input service refused the outgoing connection. In the [reverse direction](hardware-tests.md#direct-bluetooth-reconnect-with-a-cached-service), a diagnostic host reopened both encrypted channels but got no protocol response. The regular receiver passed. | Tablet pairing, motion, key release and reconnect on each host |
 
 ## Which roles can I use?
 

@@ -85,3 +85,30 @@ Each trial boots an offline QEMU guest from a clean snapshot. The test process h
 The two-seat runs use two separate X servers, virtual graphics cards, accounts and windows. The first run leaves the virtual keyboard and mouse on the default seat. The second assigns both to the other seat with a guest-only udev rule. On Xorg 21.1.16, the selected window received all six event types in each run. The other received none.
 
 **On shared computers, check which screen receives input before typing anything private.** Device assignment follows the system’s seat rules. Running the receiver under a particular user account does not select that user’s screen. The trial checks routing between seats, not isolation between accounts that can write to the virtual input interface.
+
+## Direct Bluetooth reconnect with a cached service
+
+**Result on macOS 27.0 and BlueZ 5.87 — failed.** The diagnostic host found one 100-byte keyboard and mouse descriptor. It opened both encrypted channels, closed them and opened them again from the same in-memory service record. KeyRaft's listener never reported either incoming channel. Neither attempt returned the expected protocol reply. Earlier trials also saw a connection reset and a host timeout. The regular receiver passed its heartbeat check before and after the final run.
+
+This checks the host-initiated direction. The diagnostic host keeps its own cache and leaves the system's saved Bluetooth devices alone. The separate device-initiated attempt against the system input service was refused because that service had no saved input record. These results establish no tablet compatibility.
+
+To reproduce, use a pair of your own already bonded computers and stop any active sharing. Run from the repository root on both. Substitute the other computer's Bluetooth address in each command. Prepare the Linux host first with a C compiler and the BlueZ development headers.
+
+```sh
+mkdir -p build
+cc -Wall -Wextra -Werror tests/hid-host.c -lbluetooth -o build/hid-host
+```
+
+Start the listener on the Mac. It runs for up to 22 seconds. It never captures physical input.
+
+```sh
+KEYRAFT_PEER=02-11-22-33-44-66 bash tests/hid-listen.sh
+```
+
+When the listener says it is waiting, run the host on Linux.
+
+```sh
+KEYRAFT_MAC=02:11:22:33:44:55 build/hid-host
+```
+
+The host issues one SDP query and reuses that record for the second connection. It requires authenticated, encrypted links to ports 17 and 19. Both processes must exit successfully. Look for two confirmed protocol replies on Linux and both incoming channels in each Mac session. The expected reply to GET_PROTOCOL is a DATA header of type Other followed by the report-mode byte, as defined in the [Bluetooth HID Profile, sections 3.1.2.5 and 3.1.2.9](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/hid_v1-1-2_1761240898/HID_v1.1.2/out/en/index-en.html). Even a pass would require a separate text and pointer trial before claiming input support.
