@@ -3,3 +3,6 @@
 /linux/target/
 *.log
 *.local
+
+/experiments/*.so
+/experiments/__pycache__/

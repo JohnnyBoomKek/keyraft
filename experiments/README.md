@@ -8,7 +8,27 @@ Run `swift experiments/Receiver.swift` to decode synthetic frames into local Cor
 
 ## Send from a Linux desktop
 
-Run `python experiments/portal.py` with dbus-python and PyGObject in the graphical session. The tested desktop reported InputCapture version 1, keyboard and pointer capability. With `--ask` the prototype requests desktop approval for a session and immediately closes any granted session. No keystrokes are read. For a full sender, connect libei, install barriers, forward only during activation, and release capture on the emergency chord or connection loss. Follow the [InputCapture portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html) for version-specific session handling.
+Run `python experiments/portal.py` with dbus-python and PyGObject in the graphical session. The tested desktop reported InputCapture version 1, keyboard and pointer capability. With `--ask` the prototype requests desktop approval for a session and immediately closes any granted session. No keystrokes are read. The separate foreground sender prototype below exercises the event transport and return path. Follow the [InputCapture portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html) for version-specific session handling.
+
+### Foreground sharing trial
+
+Use a graphical session with InputCapture v1, dbus-python, PyGObject, a C compiler, pkg-config and libei development headers. Run the following from the project root. The first test uses an isolated libeis compositor fixture, with no physical input access.
+
+```sh
+cc -fPIC -shared -Wall -Werror experiments/capture.c tests/capture.c -o experiments/test-capture.so $(pkg-config --cflags --libs libei-1.0 libeis-1.0)
+python3 tests/test_sender.py ./experiments/test-capture.so
+cc -fPIC -shared -Wall -Werror experiments/capture.c -o experiments/capture.so $(pkg-config --cflags --libs libei-1.0)
+```
+
+To try a live session, pair a **second Linux computer** running the receiver configured to trust this sender. Replace the example with that computer’s Bluetooth address. Keep a separate way to control both computers. Avoid typing anything private.
+
+```sh
+python3 experiments/sender.py --share 02:11:22:33:44:55
+```
+
+Confirm in the foreground and approve the desktop permission request. Once the receiver answers, move through the rightmost screen edge to start sharing. Press **Control + Shift + Escape** to release. A trial ends after 15 seconds of activation, a desktop release or a lost connection. This prototype forwards physical key positions, relative movement, buttons and discrete scrolling. It stores no event log. Continuous trackpad scrolling, alternate portal versions and a live compositor handoff still need testing.
+
+The fixture exercises libei delivery, frame encoding, local emergency release and loss of the receiver. It passed on Omarchy with libei 1.6.0. A successful fixture does not establish live desktop compatibility.
 
 ## Windows
 
