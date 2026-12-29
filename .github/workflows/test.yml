@@ -38,6 +38,23 @@ jobs:
         with:
           name: receiver-preview
           path: linux/target/KeyRaft-*.tar.gz*
+  mac-package:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build a universal preview on a fresh Mac
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sw_vers -productVersion
+          uname -m
+          rustup update stable && rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash mac/package.sh --preview
+      - name: Reject invalid downloads and launch the extracted preview twice
+        run: bash tests/mac-download.sh --launch
   intel-display:
     runs-on: macos-26-intel
     steps:

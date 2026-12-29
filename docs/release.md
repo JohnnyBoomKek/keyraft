@@ -45,4 +45,16 @@ bash mac/package.sh --notarize
 
 Record the submission ID. If Apple rejects the archive, inspect its log with `xcrun notarytool log` using that ID and the same profile. On acceptance the script staples the ticket to the app and creates a fresh archive. It validates the extracted ticket and distribution policy before writing the ZIP and SHA-256 file to `build/packages`. Publication remains a separate step.
 
-Download the exact candidate on a clean account, verify the checksum and open the app normally. Check that macOS accepts it with no security overrides. Complete setup and return control, then install the next signed build and verify that saved devices and permissions persist. Record the OS, architecture and result for each test.
+## Check the downloaded candidate
+
+The hosted packaging test builds a local preview without uploading it. It rejects a damaged ZIP and the ad hoc signature, then launches the extracted preview twice on a fresh Mac runner. This checks startup without a saved profile. A real browser download and its first-open security prompts still need verification.
+
+On a clean Mac account, download the exact release ZIP with a browser. Get the expected SHA-256 digest and Developer ID Application certificate fingerprint from the reviewed release record. From the matching checkout run the following with those values.
+
+```sh
+bash mac/verify-download.sh "$HOME/Downloads/KeyRaft-<version>-universal.zip" '<SHA-256>' '<signing certificate SHA-1>'
+```
+
+This checks the archive digest, bundle identifier, both architectures, code signature against the expected Apple identity, stapled ticket and distribution policy. It uses a temporary directory and leaves the original download intact. See [Apple’s code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+
+If all checks pass, unpack the original ZIP in Finder and open the app normally. Check that macOS accepts it with no security overrides. Complete setup and return control, then install the next signed build and verify that saved devices and permissions persist. Record the OS, architecture and result for each test.

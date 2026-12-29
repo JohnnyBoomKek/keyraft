@@ -73,17 +73,17 @@ if [[ "$mode" == notarize ]]; then
 fi
 archive="$name.zip"
 ditto -c -k --keepParent "$app" "$stage/$archive"
-ditto -x -k "$stage/$archive" "$stage/unpacked"
-copy="$stage/unpacked/KeyRaft.app"
-codesign --verify --all-architectures --strict "$copy"
-verify_slices "$copy/Contents/MacOS/KeyRaft"
+(cd "$stage" && shasum -a 256 "$archive" >"$archive.sha256")
 if [[ "$mode" == notarize ]]; then
-  xcrun stapler validate "$copy"
-  syspolicy_check distribution "$copy"
+  digest=$(awk '{print $1}' "$stage/$archive.sha256")
+  bash "$stage/src/mac/verify-download.sh" "$stage/$archive" "$digest" "$KEYRAFT_DEVELOPER_ID"
 else
+  ditto -x -k "$stage/$archive" "$stage/unpacked"
+  copy="$stage/unpacked/KeyRaft.app"
+  codesign --verify --all-architectures --strict "$copy"
+  verify_slices "$copy/Contents/MacOS/KeyRaft"
   echo "Local preview only. Do not distribute this archive."
 fi
 mkdir -p build/packages
-(cd "$stage" && shasum -a 256 "$archive" >"$archive.sha256")
 mv "$stage/$archive" "$stage/$archive.sha256" build/packages/
 (cd build/packages && shasum -a 256 -c "$archive.sha256")
