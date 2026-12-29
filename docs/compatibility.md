@@ -16,7 +16,7 @@ KeyRaft is a source preview. A green build does not certify a particular Bluetoo
 | --- | --- | --- |
 | macOS 14+ | Mac app. Tested on Apple silicon with macOS 27.0 | No KeyRaft receiver |
 | Linux | No sender | Rust receiver. Tested on Omarchy x86-64, kernel 7.2.8, BlueZ 5.87, Hyprland |
-| Windows | No sender | No KeyRaft receiver |
+| Windows | No sender | [Local input prototype](../experiments/README.md#windows) tested on Windows Server 2025. No Bluetooth receiver yet |
 | Phones and tablets | No sender | Direct Bluetooth test only. No confirmed device yet |
 | Consoles | No sender | Display switching only on a compatible monitor |
 
