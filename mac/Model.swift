@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct Profile: Codable, Identifiable {
@@ -158,7 +159,11 @@ enum DDC {
   @Published var message = ""
   @Published var displayMessage = ""
   @Published var devices = [[String: String]]()
-  @Published var trusted = false
+  @Published private(set) var trusted = false
+  private var permissionMonitor: AnyCancellable?
+  var accessibilityStatus: String {
+    trusted ? "Accessibility allowed" : "Accessibility needed for sharing"
+  }
   @Published var shortcut = 0
   @Published var homeKey = 0
   @Published var displayed: UUID?
@@ -209,10 +214,39 @@ enum DDC {
     homeKey = UserDefaults.standard.integer(forKey: "homeKey")
     shortcut = UserDefaults.standard.integer(forKey: "hotkey")
     applyShortcut()
-    NotificationCenter.default.addObserver(
-      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-    ) { [weak self] _ in Task { @MainActor in self?.trusted = KRBridge.trusted() } }
+    observeAccessibility()
   }
+
+  // The user can change access in System Settings while KeyRaft stays in the background.
+  // Only an explicit click on Allow should trigger a system permission prompt.
+  func observeAccessibility(
+    interval: TimeInterval = 1, read: @escaping () -> Bool = { KRBridge.trusted() }
+  ) {
+    let activated = NotificationCenter.default.publisher(
+      for: NSApplication.didBecomeActiveNotification
+    )
+    .map { _ in () }
+    permissionMonitor = Timer.publish(every: interval, on: .main, in: .common)
+      .autoconnect().map { _ in () }.merge(with: activated)
+      .receive(on: RunLoop.main)
+      .sink { [weak self] _ in self?.refreshAccessibility(read()) }
+  }
+
+  func refreshAccessibility(_ allowed: Bool) {
+    guard allowed != trusted else { return }
+    trusted = allowed
+    if CommandLine.arguments.contains("--diagnose") {
+      NSLog("KeyRaft accessibility changed to %d", allowed ? 1 : 0)
+    }
+    if !allowed && active { engine.stop() }
+    if idle && message.localizedCaseInsensitiveContains("Accessibility") { message = "" }
+  }
+
+  func requestAccessibility() {
+    refreshAccessibility(KRBridge.trusted())
+    if !trusted { KRBridge.requestAccess() }
+  }
+
   func applyShortcut() {
     guard !demo else { return }
     engine.removeShortcut()
@@ -370,7 +404,7 @@ enum DDC {
       page = .setup
       return
     }
-    trusted = KRBridge.trusted()
+    refreshAccessibility(KRBridge.trusted())
     if !trusted {
       KRBridge.requestAccess()
       return

@@ -183,7 +183,9 @@ struct Dashboard: View {
         } else {
           Button(
             !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input"
-          ) { d.toggle() }
+          ) {
+            if d.p.valid && !d.trusted { d.requestAccessibility() } else { d.toggle() }
+          }
           .buttonStyle(PillButton(primary: true)).disabled(d.busy)
           if d.p.valid {
             Button("Test link") { d.start(test: true) }.buttonStyle(PillButton()).disabled(d.busy)
@@ -206,7 +208,7 @@ struct Dashboard: View {
     Divider()
     HStack {
       Image(systemName: d.trusted ? "checkmark.shield" : "lock")
-      Text(d.trusted ? "Accessibility allowed" : "Accessibility needed for sharing")
+      Text(d.accessibilityStatus)
       Spacer()
       Button("Edit shortcuts") { d.page = .input }.disabled(!d.idle || d.busy)
     }.font(.caption).foregroundStyle(.secondary)
@@ -283,9 +285,11 @@ struct Dashboard: View {
     if !d.p.console {
       HStack {
         row(
-          "hand.raised", d.trusted ? "Accessibility allowed" : "Allow Accessibility",
-          "Needed to route input during sharing.")
-        if !d.trusted { Button("Allow") { KRBridge.requestAccess() } }
+          d.trusted ? "checkmark.shield" : "hand.raised",
+          d.trusted ? "Accessibility allowed" : "Allow Accessibility",
+          d.trusted
+            ? "Ready to share your keyboard and mouse." : "Needed to route input during sharing.")
+        if !d.trusted { Button("Allow") { d.requestAccessibility() } }
       }.card()
     }
     HStack {
@@ -315,7 +319,7 @@ struct Dashboard: View {
       profilePicker
     }
     VStack(alignment: .leading, spacing: 13) {
-      settingsLink(.setup, "Profiles, Bluetooth pairing and permissions")
+      settingsLink(.setup, "Profiles and Bluetooth · " + d.accessibilityStatus)
       Divider()
       settingsLink(
         .display,

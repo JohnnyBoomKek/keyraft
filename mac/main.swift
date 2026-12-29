@@ -131,6 +131,29 @@ import SwiftUI
 MainActor.assumeIsolated {
   let app = NSApplication.shared
   if CommandLine.arguments.contains("--unit") {
+    let permissions = Desk(demo: true)
+    var allowed = false
+    var updates: [Bool] = []
+    let observation = permissions.$trusted.dropFirst().sink { updates.append($0) }
+    permissions.observeAccessibility(interval: 0.01, read: { allowed })
+    @MainActor func waitForPermission(_ expected: Bool) {
+      let deadline = Date().addingTimeInterval(1)
+      while permissions.trusted != expected && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+      }
+      precondition(permissions.trusted == expected && permissions.idle)
+    }
+    waitForPermission(false)
+    permissions.message = "Allow Accessibility first."
+    allowed = true
+    waitForPermission(true)
+    precondition(
+      permissions.accessibilityStatus == "Accessibility allowed" && permissions.message.isEmpty)
+    allowed = false
+    waitForPermission(false)
+    precondition(updates == [false, true, false])
+    observation.cancel()
+    print("Live Accessibility grant and revocation checks passed")
     let target = Profile(address: "02:11:22:33:44:55", serial: "demo")
     precondition(target.valid && target.validMonitor)
     precondition(!Profile(address: "invalid").valid)
