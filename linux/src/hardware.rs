@@ -127,10 +127,40 @@ fn latency() {
         assert!(security[0] >= 3, "Expected BT_SECURITY_HIGH");
         let mut hello = [0; 9];
         let size = channel.read(&mut hello).unwrap();
-        assert_eq!(&hello[..size], b"KR-bench");
+        assert_eq!(&hello[..size], b"KR-move2");
         channel.write_all(b"KR-test").unwrap();
         let mut buf = [0; 9];
         let mut held = Held::new();
+        // Only allow the exact fixture, even from the paired benchmark client.
+        for (kind, code, value) in [
+            (2u8, 8i16, 1i32),
+            (2, 6, 1),
+            (2, 8, -1),
+            (2, 6, -1),
+            (2, 8, -1),
+            (2, 6, -1),
+            (1, 275, 1),
+            (1, 275, 0),
+            (1, 276, 1),
+            (1, 276, 0),
+            (3, 1, -1),
+            (3, -80, 48),
+        ] {
+            let mut expected = [kind, 1, 0, 0, 0, 0, 0, 0];
+            expected[2..4].copy_from_slice(&code.to_le_bytes());
+            expected[4..].copy_from_slice(&value.to_le_bytes());
+            let n = channel.read(&mut buf).unwrap();
+            assert_eq!(&buf[..n], &expected);
+            emit_frame(&expected, kb, mouse, &mut held).unwrap();
+            if kind == 3 {
+                event(events, &format!("2 0 {code}"));
+                event(events, &format!("2 1 {value}"));
+            } else {
+                event(events, &format!("{kind} {code} {value}"));
+            }
+            channel.write_all(b"input").unwrap();
+        }
+        println!("Kernel confirmed both scroll axes, inversion, side buttons and pointer scaling");
         let mut timings = Vec::new();
         for i in 0..200 {
             let n = channel.read(&mut buf).unwrap();

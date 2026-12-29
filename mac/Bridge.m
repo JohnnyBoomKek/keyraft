@@ -371,16 +371,14 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   }
   case kCGEventScrollWheel: {
     BOOL fine = CGEventGetIntegerValueField(e, kCGScrollWheelEventIsContinuous);
-    wheel +=
-        fine ? CGEventGetDoubleValueField(e,
-                                          kCGScrollWheelEventPointDeltaAxis1) /
-                   12
-             : CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis1);
-    horiz +=
-        fine ? CGEventGetDoubleValueField(e,
-                                          kCGScrollWheelEventPointDeltaAxis2) /
-                   12
-             : CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis2);
+    if (fine) {
+      wheel += CGEventGetDoubleValueField(e, kCGScrollWheelEventPointDeltaAxis1) / 12;
+      horiz += CGEventGetDoubleValueField(e, kCGScrollWheelEventPointDeltaAxis2) / 12;
+    } else {
+      // Discrete clicks start fresh even after an unfinished trackpad gesture.
+      wheel = CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis1);
+      horiz = CGEventGetIntegerValueField(e, kCGScrollWheelEventDeltaAxis2);
+    }
     if ((int)wheel) {
       [self send:frame(2, 8, (_invertScroll ? -1 : 1) * (int)wheel)];
       wheel -= (int)wheel;

@@ -16,6 +16,10 @@ On the tested x86-64 desktop, all eight modifier and five button releases arrive
 
 ## Input delivery timing
 
+For an offline conversion check, run `bash tests/latency.sh --offline` on the sender. It constructs events in memory without posting them to the desktop. The paired trial below sends those same 12 frames before starting its timer. Use matching test sources on both computers.
+
+The receiver confirmed vertical and horizontal scrolling in both directions, scroll inversion, press and release on both side buttons, and movement at half and double sensitivity. The test caught a dropped wheel click after a partial trackpad gesture. It now checks that first click on both axes. This covers event conversion and Bluetooth delivery. Physical gestures, device firmware and desktop pointer acceleration still need separate checks.
+
 Use a paired test desk. On the receiver, from the linux directory, run the following with the approved sender address. The timeout closes an unattended listener.
 
 ```sh

@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 case "$(uname -s)" in
  Darwin)
    ./build.sh
+   bash tests/latency.sh --offline
    rustc --test mac/sender.rs -o build/sender-tests
    build/sender-tests
    codesign --verify --strict build/KeyRaft.app
