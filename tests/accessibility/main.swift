@@ -32,31 +32,24 @@ func report(_ element: AnyObject) {
 }
 
 MainActor.assumeIsolated {
-  let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted"
-  NSApplication.shared.setActivationPolicy(hosted ? .regular : .prohibited)
+  NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.finishLaunching()
   let desk = Desk(demo: true)
   desk.firstRun = true
   desk.refreshAccessibility(false)
-  let host = NSHostingView(rootView: Dashboard(d: desk))
+  // SwiftUI can omit the entire tree on a clean account without assistive
+  // technology. Enable its creation only in this fixture, never system-wide.
+  let host = NSHostingView(rootView: Dashboard(d: desk).environment(\.accessibilityEnabled, true))
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 824, height: 692),
     styleMask: .titled, backing: .buffered, defer: false)
   window.contentView = host
-  if hosted {
-    window.center()
-    window.makeKeyAndOrderFront(nil)
-    NSApplication.shared.activate(ignoringOtherApps: true)
-  } else {
-    window.alphaValue = 0
-    window.orderBack(nil)
-  }
+  window.alphaValue = 0
+  window.orderBack(nil)
   defer { window.orderOut(nil) }
   host.layoutSubtreeIfNeeded()
   window.display()
-  _ = NSApplication.shared.accessibilityWindows()
   _ = window.accessibilityChildren()
-  _ = host.accessibilityHitTest(window.convertPoint(toScreen: NSPoint(x: 400, y: 150)))
 
   // Querying children starts lazy creation of the SwiftUI accessibility tree.
   @MainActor @discardableResult
