@@ -1,6 +1,6 @@
 # Switch one monitor between computers and consoles
 
-For computers, start with a working [keyboard and mouse handoff](setup.md). For a console, choose **Devices → Add console** and give it a name. Skip Bluetooth setup for display-only devices. Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
+For computers, start with a working [keyboard and mouse handoff](setup.md). For a console, choose **Devices → Add device → Console or video source** and give it a name. Skip Bluetooth setup for display-only devices. Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
 
 For a tablet or a computer with its own screen, choose **Devices → Keyboard & mouse only**. The status below the selector confirms display switching is off. You can skip the monitor setup below. Choose **Input + display** to switch both, or **Display only** for video without input sharing.
 
@@ -43,11 +43,11 @@ KeyRaft tries to restore the Mac input up to three times, checking the reported 
 3. Press **Control + Shift + Escape**. KeyRaft releases input and requests the Mac source. Allow several seconds for the video signal to settle.
 4. If the monitor stays dark, use its physical selector. Turn off automatic switching and verify the port, cable, and DDC/CI setting in the monitor menu.
 
-**Test link** never changes the display. A disconnect can prevent an automatic return. Some docks block DDC/CI, and some monitors accept commands only from the visible input. The software cannot guarantee recovery after power loss or a forced quit.
+**Test connection** never changes the display. A disconnect can prevent an automatic return. Some docks block DDC/CI, and some monitors accept commands only from the visible input. The software cannot guarantee recovery after power loss or a forced quit.
 
 ## Add a console or another video source
 
-1. In **Devices**, choose **Add console**. Give the profile a name and select **Configure display**. You can also enable **Display only** on an existing profile.
+1. In **Devices**, choose **Add device → Console or video source**. Give the profile a name and select **Configure display**. You can also enable **Display only** on an existing profile.
 2. Confirm the serial and Mac input, then enter the source’s decimal input code. Use the same serial and Mac code for every profile on that monitor. The firmware determines which codes work.
 3. In **Controls**, assign a shortcut to **This Mac** before assigning one to the console. Choose different numbers for all destinations. The app must be running to receive the shortcuts.
 4. Choose the console in **My desk** or the menu bar. KeyRaft ends any active sharing session and sends a monitor command. Use the console’s controller to play. Use the **This Mac** shortcut to restore the picture, even after relaunching KeyRaft.

@@ -6,13 +6,14 @@ import SwiftUI
   var item: NSStatusItem!
   func applicationDidFinishLaunching(_ note: Notification) {
     desk = Desk()
-    if CommandLine.arguments.contains("--check-link") {
+    let checkDirect = CommandLine.arguments.contains("--check-direct")
+    if checkDirect || CommandLine.arguments.contains("--check-link") {
       guard let address = ProcessInfo.processInfo.environment["KEYRAFT_PEER"] else { exit(2) }
       desk.engine.changed = { _, text in
         print(text)
-        exit(text.hasPrefix("Receiver ready") ? 0 : 1)
+        exit(text.hasPrefix(checkDirect ? "Bluetooth connected." : "Receiver ready") ? 0 : 1)
       }
-      desk.engine.connect(address, test: true, hid: false)
+      desk.engine.connect(address, test: true, hid: checkDirect)
       return
     }
     installMenus()
@@ -45,14 +46,17 @@ import SwiftUI
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     func add(_ name: String, _ selector: Selector, key: Int = 0) -> NSMenuItem {
-      let title = key > 0 ? name + "    " + desk.keyLabel(key) : name
+      let title = desk.activeDigit(key) > 0 ? name + "    " + desk.keyLabel(key) : name
       let entry = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
       entry.target = self
       return entry
     }
     _ = add(desk.homeName, #selector(home), key: desk.homeKey)
     for (i, profile) in desk.profiles.enumerated() {
-      add(profile.name, #selector(selectProfile(_:)), key: profile.digit ?? 0).tag = i
+      add(
+        profile.name + " · " + profile.actionTitle, #selector(selectProfile(_:)),
+        key: profile.digit ?? 0
+      ).tag = i
     }
     menu.addItem(.separator())
     _ = add("Open KeyRaft", #selector(show))
@@ -164,6 +168,13 @@ MainActor.assumeIsolated {
     tablet.mode = .input
     precondition(
       !tablet.console && !tablet.monitor && tablet.hid && tablet.displayStatus.contains("off"))
+    let setup = Desk(demo: true)
+    setup.addDevice(.bluetooth)
+    precondition(setup.p.hid && setup.p.mode == .input && !setup.p.usesDisplay)
+    setup.addDevice(.linux)
+    precondition(!setup.p.hid && setup.p.mode == .input)
+    setup.addDevice(.video)
+    precondition(setup.p.console && setup.p.away.isEmpty)
     let target = Profile(address: "02:11:22:33:44:55", serial: "demo")
     precondition(target.valid && target.validMonitor)
     precondition(!Profile(address: "invalid").valid)
@@ -263,7 +274,10 @@ MainActor.assumeIsolated {
       for page in [Page.desk, .settings, .display, .setup, .input] {
         d.page = page
         let original = d.profiles[0]
-        if page == .setup { d.profiles[0] = Profile(name: "Tablet", hid: true) }
+        if page == .setup {
+          d.profiles[0] = Profile(name: "Tablet", hid: true)
+          d.message = ""
+        }
         defer { d.profiles[0] = original }
         let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)

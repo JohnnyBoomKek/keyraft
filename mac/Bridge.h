@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)registerDigit:(NSInteger)digit;
 - (void)removeShortcut;
 - (void)connect:(NSString *)address test:(BOOL)test hid:(BOOL)hid;
+- (nullable NSString *)preparePairing;
 - (void)stop;
 + (BOOL)trusted;
 + (void)requestAccess;

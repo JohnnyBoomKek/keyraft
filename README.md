@@ -13,7 +13,7 @@
 
 - **Two screens.** Keep a reference open on one computer while you work on the other. Switch the keyboard and mouse without moving a cable or changing either screen.
 - **One shared monitor.** Connect each computer to a separate video input. On a compatible display, [let KeyRaft switch the monitor](docs/displays.md) when you switch control.
-- **Console or other video source.** Choose **Devices → Add console** and enter its monitor input. Your keyboard and mouse stay local. This mode requires no pairing or receiver.
+- **Console or other video source.** Choose **Devices → Add device → Console or video source** and enter its monitor input. Your keyboard and mouse stay local. This mode requires no pairing or receiver.
 - **Several destinations.** Give each destination a shortcut in **Controls**, or choose it from **My desk** or the keyboard menu in the menu bar.
 
 ## What you need
@@ -32,7 +32,7 @@ The **sender** is the computer your keyboard and mouse are connected to. The **r
 
 This is a source preview. Follow the [build and pairing guide](docs/setup.md) to install the app and receiver. Start with automatic display switching off.
 
-1. In **Devices**, select the paired receiver. On **My desk**, choose **Test link**. Your input stays local during the test.
+1. In **Devices**, select the paired receiver. On **My desk**, choose **Test connection**. Your input stays local during the test.
 2. Open a blank document on the receiver. Click **Share input** on the sender and wait for the sharing banner.
 3. Move the pointer and type a few words. Press **Control + Shift + Escape** to return control to the sender.
 4. In **Controls**, assign different numbers to **This Mac** and each destination. You can also assign a single shortcut to toggle the selected computer.

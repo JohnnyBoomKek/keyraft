@@ -1,13 +1,14 @@
 import SwiftUI
 
 struct PillButton: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
   var primary: Bool = false
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 15).frame(
       height: 37
     ).foregroundStyle(primary ? Color.ink : Color.primary).background(
       primary ? Color.sea : Color.secondary.opacity(0.11), in: RoundedRectangle(cornerRadius: 10)
-    ).opacity(configuration.isPressed ? 0.65 : 1)
+    ).opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.45)
   }
 }
 extension View {
@@ -46,17 +47,24 @@ struct Dashboard: View {
         }
         Spacer()
         VStack(alignment: .leading, spacing: 9) {
-          Text("RETURN CONTROL").font(.system(size: 10, weight: .bold, design: .monospaced))
+          Text("BACK TO MAC").font(.system(size: 10, weight: .bold, design: .monospaced))
             .foregroundStyle(.white.opacity(0.6))
           HStack {
-            ForEach(["⌃", "⇧", "Esc"], id: \.self) { key in
+            ForEach(
+              [
+                "⌃", "⇧",
+                (d.p.console && d.activeDigit(d.homeKey) != 0) ? String(d.homeKey) : "Esc",
+              ], id: \.self
+            ) { key in
               Text(key).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 8).frame(
                 height: 25
               ).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
           }
         }.padding(10).accessibilityElement(children: .ignore).accessibilityLabel(
-          "Control Shift Escape to return control")
+          d.p.console && d.activeDigit(d.homeKey) != 0
+            ? "Control Shift \(d.homeKey) to return to Mac"
+            : "Control Shift Escape to return control")
       }.font(.system(size: 14)).padding(.horizontal, 15).padding(.vertical, 27).frame(width: 192)
         .foregroundStyle(.white).background(Color.ink)
       VStack(alignment: .leading, spacing: 18) {
@@ -65,7 +73,7 @@ struct Dashboard: View {
           Spacer()
           HStack(spacing: 7) {
             Circle().fill(d.idle ? accent : Color.orange).frame(width: 7, height: 7)
-            Text(d.badge).font(.system(size: 12, weight: .semibold))
+            Text(d.badge).lineLimit(1).font(.system(size: 12, weight: .semibold))
           }.padding(.vertical, 6).padding(.horizontal, 11).background(
             accent.opacity(0.1), in: Capsule())
         }
@@ -96,7 +104,7 @@ struct Dashboard: View {
           "Keep the monitor’s physical input selector within reach. Some displays stop responding after switching away from the Mac."
         )
       }
-      .alert("Remove this profile?", isPresented: $d.askRemove) {
+      .alert("Remove “\(d.p.name)”?", isPresented: $d.askRemove) {
         Button("Cancel", role: .cancel) {}
         Button("Remove", role: .destructive) {
           let old = d.index
@@ -105,12 +113,12 @@ struct Dashboard: View {
           d.applyShortcut()
         }
       }
-      .alert("Share with this HID host?", isPresented: $d.confirmDirect) {
+      .alert("Share your keyboard and mouse with “\(d.p.name)”?", isPresented: $d.confirmDirect) {
         Button("Cancel", role: .cancel) {}
         Button("Connect") { d.start(test: false) }
       } message: {
         Text(
-          "Experimental. Confirm that \(d.p.name) is the intended device. Control + Shift + Escape releases input."
+          "Check the Bluetooth address \(d.p.address) before sharing. Press Control + Shift + Escape to return to this Mac."
         )
       }
   }
@@ -134,17 +142,17 @@ struct Dashboard: View {
   }
   func destination(
     _ icon: String, _ title: String, _ subtitle: String, _ digit: Int,
-    _ action: @escaping () -> Void
+    actionTitle: String, _ action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       HStack {
         row(icon, title, subtitle)
-        if digit != 0 {
+        if d.activeDigit(digit) != 0 {
           Text(d.keyLabel(digit)).font(.system(.callout, design: .monospaced))
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
         }
-        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+        Text(actionTitle).fontWeight(.semibold).foregroundStyle(accent)
       }.contentShape(Rectangle())
     }.buttonStyle(.plain)
   }
@@ -159,14 +167,14 @@ struct Dashboard: View {
         destination(
           "desktopcomputer", d.homeName,
           d.displayProfile.map { "Return control · " + $0.port($0.home) } ?? "Return control",
-          d.homeKey
+          d.homeKey, actionTitle: "Return to Mac"
         ) { d.returnHome() }
         ForEach(d.profiles.indices, id: \.self) { i in
           let profile = d.profiles[i]
           Divider()
           destination(
-            profile.console ? "gamecontroller" : "laptopcomputer",
-            profile.name, profile.detail, profile.digit ?? 0
+            profile.icon,
+            profile.name, profile.detail, profile.digit ?? 0, actionTitle: profile.actionTitle
           ) { d.route(i) }
           .disabled(!profile.console && (!d.idle || d.busy))
         }
@@ -188,7 +196,8 @@ struct Dashboard: View {
           }
           .buttonStyle(PillButton(primary: true)).disabled(d.busy)
           if d.p.valid {
-            Button("Test link") { d.start(test: true) }.buttonStyle(PillButton()).disabled(d.busy)
+            Button("Test connection") { d.start(test: true) }.buttonStyle(PillButton()).disabled(
+              d.busy)
           }
         }
       }
@@ -196,7 +205,9 @@ struct Dashboard: View {
     }
     VStack(alignment: .leading, spacing: 4) {
       if !d.message.isEmpty { Text(d.message) }
-      if !d.displayMessage.isEmpty { Text(d.displayMessage).lineLimit(2) }
+      if !d.displayMessage.isEmpty {
+        Text(d.displayMessage).fixedSize(horizontal: false, vertical: true)
+      }
       if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
       if d.message.isEmpty && d.displayMessage.isEmpty {
         Text(
@@ -243,22 +254,15 @@ struct Dashboard: View {
     HStack {
       profilePicker
       Spacer()
-      Button("Add profile") {
-        d.profiles.append(Profile(name: "Device \(d.profiles.count+1)"))
-        d.choose(d.profiles.count - 1)
-      }
-      Button("Add console") {
-        let source = d.displayProfile ?? d.p
-        d.profiles.append(
-          Profile(
-            name: "Game console", displayOnly: true,
-            serial: source.serial, home: source.home, away: ""))
-        d.choose(d.profiles.count - 1)
-      }
+      Menu("Add device") {
+        Button("Linux computer") { d.addDevice(.linux) }
+        Button("Tablet or Bluetooth device") { d.addDevice(.bluetooth) }
+        Button("Console or video source") { d.addDevice(.video) }
+      }.fixedSize()
       Button("Remove") { d.askRemove = true }.disabled(d.profiles.count == 1)
     }
     VStack(alignment: .leading, spacing: 13) {
-      LabeledContent("Profile name") {
+      LabeledContent("Device name") {
         TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
       }
       HStack(spacing: 3) {
@@ -274,52 +278,78 @@ struct Dashboard: View {
       if d.p.console {
         Button("Configure display") { d.page = .display }
       } else {
-        Picker("Connection", selection: $d.profiles[d.index].hid) {
-          Text("Linux receiver").tag(false)
-          Text("Direct HID · Lab").tag(true)
+        Divider()
+        Picker("Other device", selection: $d.profiles[d.index].hid) {
+          Text("Linux with KeyRaft").tag(false)
+          Text("Tablet or other device").tag(true)
         }.pickerStyle(.segmented)
         Text(
           d.p.hid
-            ? "Experimental Classic Bluetooth for an already paired HID host. Compatibility is unverified."
-            : "Pair both computers, then start the receiver on Linux. The setup guide has the commands."
-        ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ? "No app needed on the other device. Pair it with your Mac to test Bluetooth keyboard and mouse support."
+            : "Start KeyRaft on the Linux computer, then choose it from your paired Bluetooth devices."
+        )
+        .fixedSize(horizontal: false, vertical: true)
         HStack {
           Button("Bluetooth settings") {
+            if d.p.hid {
+              d.message =
+                d.engine.preparePairing()
+                ?? "Pair the device within two minutes, then refresh the paired device list."
+            }
             NSWorkspace.shared.open(
               URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
           }
-          Button("Load paired devices") { d.devices = KRBridge.paired() }
-        }
-        if !d.devices.isEmpty {
-          Menu("Choose paired device") {
-            ForEach(d.devices, id: \.self) { device in
-              Button(device["name"] ?? "Device") {
-                d.profiles[d.index].address = device["address"] ?? ""
-                d.profiles[d.index].name = device["name"] ?? "Device"
+          if !d.devices.isEmpty {
+            Menu("Choose paired device") {
+              ForEach(d.devices, id: \.self) { device in
+                Button(device["name"] ?? "Bluetooth device") {
+                  d.profiles[d.index].address = device["address"] ?? ""
+                }
               }
             }
           }
+          Button(d.devices.isEmpty ? "Find paired devices" : "Refresh") {
+            d.devices = KRBridge.paired()
+            d.message =
+              d.devices.isEmpty
+              ? "No paired devices found. Check Bluetooth access and pair your device in Settings."
+              : ""
+          }
         }
-        LabeledContent("Bluetooth address") {
-          TextField(
-            "Bluetooth address", text: $d.profiles[d.index].address,
-            prompt: Text("02:11:22:33:44:55")
-          ).font(.system(.body, design: .monospaced)).frame(width: 235)
+        if d.p.valid {
+          let peer = d.devices.first {
+            $0["address"]?.lowercased().replacingOccurrences(of: "-", with: ":")
+              == d.p.address.lowercased().replacingOccurrences(of: "-", with: ":")
+          }
+          Label(peer?["name"] ?? d.p.address, systemImage: d.p.icon).font(.callout)
+        }
+        DisclosureGroup("Enter Bluetooth address manually") {
+          TextField("Bluetooth address", text: $d.profiles[d.index].address)
+            .font(.system(.body, design: .monospaced))
+        }
+        HStack {
+          Button("Test connection") { d.start(test: true) }.disabled(!d.p.valid)
+          Text(
+            d.message.isEmpty
+              ? (d.p.valid
+                ? "No input is sent and the monitor stays on this screen."
+                : "Choose a paired device to test it.") : d.message
+          )
+          .font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
       }
     }.textFieldStyle(.roundedBorder).card()
+      .onChange(of: d.p.address) { _, _ in d.message = "" }
+      .onChange(of: d.p.hid) { _, _ in d.message = "" }
     if !d.p.console {
       HStack {
-        row(
-          d.trusted ? "checkmark.shield" : "hand.raised",
-          d.trusted ? "Accessibility allowed" : "Allow Accessibility",
-          d.trusted
-            ? "Ready to share your keyboard and mouse." : "Needed to route input during sharing.")
+        Label(d.accessibilityStatus, systemImage: d.trusted ? "checkmark.shield" : "hand.raised")
+        Spacer()
         if !d.trusted { Button("Allow") { d.requestAccessibility() } }
-      }.card()
+      }
     }
     HStack {
-      Button("Go to my desk") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
+      Button("Done") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
         d.p.console ? !d.p.validMonitor : !d.p.valid)
       Spacer()
       Link(
@@ -467,12 +497,12 @@ struct Dashboard: View {
   }
   @ViewBuilder var input: some View {
     VStack(alignment: .leading, spacing: 14) {
-      row("command", "Global shortcuts", "Choose a different number for each destination.")
+      row("keyboard", "Global shortcuts", "Choose a different number for each destination.")
       bindingRow(d.homeName, d.homeKey) { d.homeKey = $0 }
       ForEach(d.profiles.indices, id: \.self) { i in
         bindingRow(d.profiles[i].name, d.profiles[i].digit ?? 0) { d.profiles[i].digit = $0 }
       }
-      bindingRow("Toggle selected profile", d.shortcut) { d.shortcut = $0 }
+      bindingRow("Toggle selected device", d.shortcut) { d.shortcut = $0 }
       if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
       Divider()
       row("escape", "Emergency release", "Control + Shift + Escape always stays local.")
@@ -486,6 +516,8 @@ struct Dashboard: View {
           Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
         }
         Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
+          .accessibilityLabel("Pointer speed").accessibilityValue(
+            String(format: "%.2f times", d.p.speed))
         Toggle("Reverse scrolling", isOn: $d.profiles[d.index].invert)
       }.card()
     }

@@ -8,7 +8,7 @@ extern uint64_t frame(uint8_t, uint16_t, int32_t);
 
 @interface KRBridge () <IOBluetoothL2CAPChannelDelegate> {
   IOBluetoothL2CAPChannel *channel;
-  KRHID *direct;
+  KRHID *direct, *pairing;
   NSPanel *panel;
   BOOL ready, stopping, probe;
   double last, started, wheel, horiz, dx, dy;
@@ -136,6 +136,24 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   return RegisterEventHotKey(digits[digit], controlKey | shiftKey,
                              (EventHotKeyID){'KRft', (UInt32)digit},
                              GetApplicationEventTarget(), 0, &bindings[digit]) == noErr;
+}
+// Make the service visible during the peer's initial Bluetooth service discovery.
+// Advertising never opens a channel or captures input.
+- (NSString *)preparePairing {
+  if (!stopping || pairing)
+    return nil;
+  KRHID *candidate = [KRHID new];
+  if (![candidate publish])
+    return candidate.failure;
+  pairing = candidate;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC),
+                 dispatch_get_main_queue(), ^{
+    if (self->pairing == candidate) {
+      [candidate close];
+      self->pairing = nil;
+    }
+  });
+  return nil;
 }
 - (void)stop {
   [self end:@"Control returned to this Mac."];
@@ -317,7 +335,7 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
     return;
   if (direct) {
     if (![direct send:packet])
-      [self end:@"Direct HID disconnected."];
+      [self end:@"Bluetooth keyboard and mouse disconnected."];
     return;
   }
   if (pending >= 64) {
@@ -373,6 +391,10 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
     [self end:@"Session interrupted. Your Mac has control."];
     return;
   }
+  if (probe && direct && now - last >= 1.0) {
+    [self end:@"Bluetooth connected. Choose Share input to try the keyboard and mouse."];
+    return;
+  }
   if (!direct) {
     started = now;
     [self send:frame(0, 0, 0)];
@@ -395,16 +417,13 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
     return;
   }
   if (hid) {
-    direct = [KRHID new];
+    direct = pairing ?: [KRHID new];
+    pairing = nil;
     if (![direct open:d]) {
-      [self end:@"HID host unavailable. Check pairing and host support."];
+      [self end:direct.failure ?: @"The device disconnected during setup. Try again."];
       return;
     }
-    if (test) {
-      [self end:@"HID channels opened. Test input separately."];
-      return;
-    }
-    if (![self installFilter]) {
+    if (!test && ![self installFilter]) {
       [self end:@"Could not start the input filter."];
       return;
     }

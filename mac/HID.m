@@ -53,31 +53,49 @@ static NSDictionary *record(void) {
   IOBluetoothSDPServiceRecord *service;
   IOBluetoothL2CAPChannel *control, *interrupt;
   uint8_t modifiers, buttons, keys[6];
-  BOOL live, sentInput;
+  BOOL live, sentInput, disconnected;
   unsigned outstanding;
 }
-- (BOOL)open:(IOBluetoothDevice *)peer {
-  if (!peer.isPaired)
-    return NO;
+- (BOOL)publish {
+  if (service)
+    return YES;
   service = [IOBluetoothSDPServiceRecord
       publishedServiceRecordWithDictionary:record()];
   BluetoothL2CAPPSM psm = 0;
-  if (!service || [service getL2CAPPSM:&psm] || psm != 17)
+  if (!service || [service getL2CAPPSM:&psm] || psm != 17) {
+    _failure = @"This Mac could not offer a Bluetooth keyboard and mouse. Check Bluetooth access and try again.";
+    [self close];
+    return NO;
+  }
+  return YES;
+}
+- (BOOL)open:(IOBluetoothDevice *)peer {
+  if (!peer.isPaired) {
+    _failure = @"Pair the device in Bluetooth settings first.";
+    return NO;
+  }
+  if (![self publish])
     return NO;
   IOBluetoothL2CAPChannel *a = nil, *b = nil;
-  if ([peer openL2CAPChannelSync:&a withPSM:17 delegate:self])
+  if ([peer openL2CAPChannelSync:&a withPSM:17 delegate:self] || !a) {
+    _failure = @"Paired, but the keyboard connection failed. Wake the device and check its Bluetooth settings.";
     return NO;
+  }
   control = a;
-  if ([peer requestAuthentication] || ![peer getEncryptionMode])
+  if ([peer requestAuthentication] || ![peer getEncryptionMode]) {
+    _failure = @"Bluetooth could not secure the connection. Check pairing on both devices.";
     return NO;
-  if ([peer openL2CAPChannelSync:&b withPSM:19 delegate:self])
+  }
+  if ([peer openL2CAPChannelSync:&b withPSM:19 delegate:self] || !b) {
+    _failure = @"The device connected but could not open an input channel. Check Bluetooth keyboard support.";
     return NO;
+  }
   interrupt = b;
   live = YES;
   return self.connected;
 }
 - (BOOL)connected {
-  return live && interrupt.device.isConnected &&
+  return live && !disconnected && control && interrupt && interrupt.device.isConnected &&
          [interrupt.device getEncryptionMode] != 0;
 }
 - (void)close {
@@ -93,6 +111,7 @@ static NSDictionary *record(void) {
   service = nil;
 }
 - (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)c {
+  disconnected = YES;
   live = NO;
 }
 - (void)l2capChannelData:(IOBluetoothL2CAPChannel *)c
@@ -102,6 +121,7 @@ static NSDictionary *record(void) {
     return;
   uint8_t command = *(uint8_t *)p;
   if (command == 0x15) {
+    disconnected = YES;
     live = NO;
     return;
   }

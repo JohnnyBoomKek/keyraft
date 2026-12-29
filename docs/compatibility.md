@@ -8,7 +8,7 @@ KeyRaft is a source preview. A green build does not certify a particular Bluetoo
 | Mac app | Native UI, local build, mapping tests and profile validation | New machines require their own Bluetooth and Accessibility grants |
 | Linux | x86-64, BlueZ, Hyprland, writable uinput | GNOME, KDE, multiple seats, more adapters |
 | Monitor | Samsung Odyssey G61SD accepted 5, 6 and 15 in manual DDC tests | Complete automatic cycle with two live displays, docks and other firmware |
-| Direct HID | Report mappings tested in software | Pairing, motion, key release and reconnect on each host |
+| Direct HID | Linux discovered the Mac’s keyboard and mouse service but rejected its control connection. The same computer passed the receiver test. | Tablet pairing, motion, key release and reconnect on each host |
 
 ## Monitor input codes
 

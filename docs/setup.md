@@ -4,6 +4,15 @@ Use the **sender** for the computer with the keyboard and mouse and the **receiv
 
 Keep both computers awake and leave automatic display switching off. If you share a monitor, use its physical selector to check each screen during setup. A successful test ends with the pointer moving on the sender again after **Control + Shift + Escape**.
 
+## Try a tablet without installing a receiver
+
+1. On the Mac, choose **Devices → Add device → Tablet or Bluetooth device**. Keep **Keyboard & mouse only** selected.
+2. Click **Bluetooth settings** in KeyRaft. This offers a Bluetooth keyboard and mouse service for two minutes during pairing. Open Bluetooth settings on the tablet and pair the two devices if supported.
+3. Choose **Find paired devices** or **Refresh**, then select the tablet under **Choose paired device**. Click **Test connection**. The test checks for a secure Bluetooth connection and both input channels without typing, moving the pointer or switching video.
+4. If the connection opens, choose **Done**. Try **Share input** with an empty note on the tablet. Verify a key press and pointer motion. Press **Control + Shift + Escape** to return.
+
+Some devices pair with a Mac without accepting it as a keyboard. If the connection fails, check that the tablet is awake and supports Bluetooth keyboards. The Linux receiver uses a different connection and can still work on a computer that rejects this test.
+
 ## Pair the computers
 
 Turn on Bluetooth on both machines. Both adapters need Bluetooth Classic. In macOS **System Settings → Bluetooth**, keep the panel open. On Linux, use your desktop’s Bluetooth panel or run these commands inside `bluetoothctl`.
@@ -65,11 +74,11 @@ Use one installed copy. This build is locally signed. Changes to the binary or l
 
 Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyRaft active, **Command + comma** opens the same page. Choose the destination at the top. Profile changes save automatically.
 
-1. Open **Devices** and select **Linux receiver**. Click **Load paired devices**, allow Bluetooth, then choose the computer you want to control. You can also type the **Linux controller address**.
-2. From **My desk**, click **Test link**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
+1. Open **Devices** and select **Linux with KeyRaft**. Click **Find paired devices**, allow Bluetooth, then choose the computer you want to control. You can also type the **Linux controller address**.
+2. From **My desk**, click **Test connection**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
 4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
-5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Toggle selected profile** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
+5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Toggle selected device** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
 
 ## Start at login on Linux
 

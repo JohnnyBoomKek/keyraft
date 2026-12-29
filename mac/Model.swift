@@ -38,6 +38,12 @@ struct Profile: Codable, Identifiable {
     default: return "Input " + code
     }
   }
+  var icon: String { console ? "gamecontroller" : hid ? "ipad" : "laptopcomputer" }
+  var actionTitle: String {
+    if console { return validMonitor ? "Switch display" : "Set up display" }
+    if !valid || (monitor && !validMonitor) { return "Finish setup" }
+    return monitor ? "Share & switch" : "Share input"
+  }
   var detail: String {
     if console { return validMonitor ? "Display only · \(port(away))" : "Set up display" }
     if !valid { return "Set up connection" }
@@ -191,6 +197,8 @@ enum DDC {
   var keys: [Int] { [homeKey, shortcut] + profiles.map { $0.digit ?? 0 } }
   func keyLabel(_ value: Int) -> String { value == 0 ? "Off" : "⌃ ⇧ \(value)" }
   @Published var shortcutMessage = ""
+  @Published private(set) var registeredKeys = Set<Int>()
+  func activeDigit(_ key: Int) -> Int { demo || registeredKeys.contains(key) ? key : 0 }
   @Published var busy = false
   @Published var askDisplay = false
   @Published var askRemove = false
@@ -198,7 +206,14 @@ enum DDC {
   var p: Profile { profiles[index] }
   var active: Bool { phase == "active" }
   var idle: Bool { phase == "idle" }
-  var badge: String { active ? "Sharing" : idle ? "Local control" : "Connecting" }
+  var badge: String {
+    if active { return "Controlling " + p.name }
+    if !idle { return "Connecting" }
+    if let device = profiles.first(where: { $0.id == displayed && $0.console }) {
+      return "Input on Mac · Display on " + device.name
+    }
+    return "Local control"
+  }
   private var lastEnd = Date.distantPast
   private var switched: Profile?
   private var displayTask = 0
@@ -265,9 +280,14 @@ enum DDC {
   func applyShortcut() {
     guard !demo else { return }
     engine.removeShortcut()
+    registeredKeys.removeAll()
     var failed: [String] = []
     for key in keys where key != 0 {
-      if !engine.registerDigit(key) { failed.append(keyLabel(key)) }
+      if engine.registerDigit(key) {
+        registeredKeys.insert(key)
+      } else {
+        failed.append(keyLabel(key))
+      }
     }
     shortcutMessage =
       failed.isEmpty ? "" : "Shortcut unavailable: " + failed.joined(separator: ", ")
@@ -296,6 +316,14 @@ enum DDC {
     guard profiles.indices.contains(i) else { return }
     let target = profiles[i]
     if target.console {
+      if activeDigit(homeKey) == 0 {
+        if !idle { toggle() }
+        page = .input
+        shortcutMessage = "Set an available shortcut for This Mac before switching to a console."
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first(where: { $0.title == "KeyRaft" })?.makeKeyAndOrderFront(nil)
+        return
+      }
       guard target.validMonitor else {
         if idle && !busy {
           choose(i)
@@ -318,6 +346,22 @@ enum DDC {
     } else if !idle && index != i {
       message = "Return control before sharing with a different computer."
     }
+  }
+  enum DeviceKind { case linux, bluetooth, video }
+  func addDevice(_ kind: DeviceKind) {
+    guard idle && !busy else { return }
+    let source = displayProfile ?? p
+    let device: Profile
+    switch kind {
+    case .linux: device = Profile(name: "Linux computer")
+    case .bluetooth: device = Profile(name: "Tablet", hid: true)
+    case .video:
+      device = Profile(
+        name: "Game console", displayOnly: true,
+        serial: source.serial, home: source.home, away: "")
+    }
+    profiles.append(device)
+    choose(profiles.count - 1)
   }
   func choose(_ i: Int) {
     guard idle && !busy && profiles.indices.contains(i) else { return }
@@ -445,7 +489,7 @@ enum DDC {
     engine.invertScroll = p.invert
     phase = "connecting"
     message =
-      test ? "Testing the connection without sharing input…" : "Waiting for the selected device…"
+      test ? "Testing \(p.name) without sharing input…" : "Connecting to \(p.name)…"
     generation += 1
     let ticket = generation
     let peer = p
