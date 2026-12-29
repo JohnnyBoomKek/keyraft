@@ -5,6 +5,14 @@ title: "[Desk] "
 ---
 Please omit Bluetooth addresses, serial numbers, usernames and keystrokes.
 
+Optional quick check. Replace each answer with yes, no or skipped.
+
+- Install completed: skipped
+- First switch worked: skipped
+- Return worked: skipped
+
+Tell us what happened. Skip any details that don’t apply to your setup.
+
 - KeyRaft version or commit
 - Mac model and macOS version
 - Linux distribution and desktop, or experimental HID host
