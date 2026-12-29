@@ -52,3 +52,20 @@ build/KeyRaft.app/Contents/MacOS/KeyRaft --check-peripheral
 The first check opens a temporary password field. Leave it empty. Once macOS reports secure input and the field has focus, an unposted synthetic event is passed into the app’s filter. It returned the event locally and ended the simulated session synchronously. Verify third-party password prompts during a physical sharing trial separately.
 
 The second check asks Core Bluetooth to register a temporary HID service with an information characteristic. It neither advertises nor sends input. On the tested Mac, macOS 27.0 rejected the standard service UUID 1812 with CBErrorDomain code 8. This blocks that publication method here. It says nothing about a different operating system or the Classic connection.
+
+## International keyboard tests
+
+The sender maps key positions, so select the same layout on both computers. Update the receiver before trying Japanese keys or keypad equals. Older builds reject some of those positions. The Eisu key maps to Muhenkan and Kana to Hiragana/Katakana on Linux. Which text mode they select depends on the desktop input method.
+
+The sender tests cover the ISO extra key, keypad equals and keypad 7–9, plus the Japanese yen, underscore, keypad comma, Eisu and Kana keys. The hardware disconnect fixture checks the new key-down and key-up events on the virtual keyboard. Physical keyboards still need separate tests.
+
+On Linux with libxkbcommon development files, XKB layouts, Fcitx 5, dbus-python and dbus-run-session installed, run these tests in the repository root.
+
+```sh
+mkdir -p build
+cc -Wall -Werror tests/layout.c -o build/keyraft-layout $(pkg-config --cflags --libs xkbcommon)
+build/keyraft-layout
+bash tests/input-methods.sh
+```
+
+The keyboard map test composed **é** using a dead acute accent and checked the German umlaut, ISO key and Japanese layout keys. The input method check started a private Fcitx instance and switched its focused test context between German, Japanese and US keyboards. The test leaves the current desktop input method alone.

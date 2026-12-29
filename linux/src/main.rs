@@ -31,8 +31,8 @@ fn check(n: i32) -> io::Result<i32> {
 fn devices() -> io::Result<(Device, Device)> {
     let keys = AttributeSet::from_iter(
         (1..=111)
-            .filter(|k| !matches!(k, 84 | 85 | 94 | 95))
-            .chain(125..=126)
+            .filter(|k| !matches!(k, 84 | 85))
+            .chain([117, 124, 125, 126])
             .map(Key),
     );
     let kb = Device::builder()?
@@ -152,7 +152,7 @@ fn emit_frame(
         return Err(io::Error::other("Invalid input frame"));
     }
     match data[0] {
-        1 if matches!(code, 1..=111 | 125 | 126) && matches!(v, 0 | 1) => {
+        1 if matches!(code, 1..=111 | 117 | 124..=126) && matches!(v, 0 | 1) => {
             held.set(code, v);
             keyboard.emit(&[Event::new(1, code, v)])?
         }

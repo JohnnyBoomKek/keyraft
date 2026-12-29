@@ -68,6 +68,13 @@ fn disconnect() {
             let mut ok = [0; 2];
             tx.read_exact(&mut ok).unwrap();
             assert_eq!(&ok, b"OK");
+            for code in [86u16, 89, 93, 94, 95, 117, 124] {
+                for value in [1u8, 0] {
+                    tx.write_all(&[1, 1, code as u8, 0, value, 0, 0, 0])
+                        .unwrap();
+                    event(events, &format!("1 {code} {value}"));
+                }
+            }
             for code in codes {
                 tx.write_all(&[1, 1, code as u8, (code >> 8) as u8, 1, 0, 0, 0])
                     .unwrap();

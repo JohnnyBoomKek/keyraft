@@ -34,7 +34,7 @@ class Sender:
         if not self.active:
             return 0
         if kind == 1:
-            if not (1 <= code <= 111 or code in (125, 126) or 272 <= code <= 276):
+            if not (1 <= code <= 111 or code in (117, 124, 125, 126) or 272 <= code <= 276):
                 return 0
             if value:
                 self.held.add(code)
