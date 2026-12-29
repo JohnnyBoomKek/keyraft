@@ -14,6 +14,21 @@ struct Profile: Codable, Identifiable {
   var digit: Int?
   var console: Bool { displayOnly == true }
   var usesDisplay: Bool { monitor || console }
+  enum Mode: Hashable { case input, combined, display }
+  var mode: Mode {
+    get { console ? .display : monitor ? .combined : .input }
+    set {
+      displayOnly = newValue == .display
+      monitor = newValue == .combined
+    }
+  }
+  var displayStatus: String {
+    switch mode {
+    case .input: return "Display switching is off. The monitor stays on its current input."
+    case .combined: return "Display switching is on. The monitor switches when sharing starts."
+    case .display: return "Display switching is on. The keyboard and mouse stay on this Mac."
+    }
+  }
   func port(_ code: String) -> String {
     // These labels match the standard and tested alternate presets.
     switch code {

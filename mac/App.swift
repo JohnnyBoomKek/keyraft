@@ -90,7 +90,7 @@ struct Dashboard: View {
     }.frame(width: 824, height: 632).tint(accent)
       .alert("Enable display switching?", isPresented: $d.askDisplay) {
         Button("Cancel", role: .cancel) {}
-        Button("Enable") { d.profiles[d.index].monitor = true }
+        Button("Enable") { d.profiles[d.index].mode = .combined }
       } message: {
         Text(
           "Keep the monitor’s physical input selector within reach. Some displays stop responding after switching away from the Mac."
@@ -235,17 +235,27 @@ struct Dashboard: View {
       LabeledContent("Profile name") {
         TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
       }
-      Toggle(
-        "Display only",
-        isOn: Binding(
-          get: { d.p.console },
-          set: {
-            d.profiles[d.index].displayOnly = $0
-          }))
+      Picker(
+        "Switch",
+        selection: Binding(
+          get: { d.p.mode },
+          set: { mode in
+            if mode == .combined && !d.p.usesDisplay {
+              d.askDisplay = true
+            } else {
+              d.profiles[d.index].mode = mode
+            }
+          })
+      ) {
+        Text("Keyboard & mouse only").tag(Profile.Mode.input)
+        Text("Input + display").tag(Profile.Mode.combined)
+        Text("Display only").tag(Profile.Mode.display)
+      }.pickerStyle(.segmented).labelsHidden()
+      HStack(spacing: 7) {
+        Image(systemName: "display").foregroundStyle(accent)
+        Text(d.p.displayStatus).font(.callout).fixedSize(horizontal: false, vertical: true)
+      }
       if d.p.console {
-        row(
-          "gamecontroller", "Console or video source",
-          "Switch monitor inputs without sharing your keyboard and mouse.")
         Button("Configure display") { d.page = .display }
       } else {
         Picker("Connection", selection: $d.profiles[d.index].hid) {

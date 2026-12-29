@@ -39,6 +39,7 @@ import SwiftUI
       desk.start(test: true)
     }
     if CommandLine.arguments.contains("--background") { return }
+    if CommandLine.arguments.contains("--devices") { desk.page = .setup }
     if CommandLine.arguments.contains("--settings") { settings() } else { show() }
   }
   func menuNeedsUpdate(_ menu: NSMenu) {
@@ -154,6 +155,15 @@ MainActor.assumeIsolated {
     precondition(updates == [false, true, false])
     observation.cancel()
     print("Live Accessibility grant and revocation checks passed")
+    var tablet = Profile(hid: true)
+    precondition(tablet.mode == .input && !tablet.usesDisplay)
+    tablet.mode = .combined
+    precondition(tablet.monitor && !tablet.console)
+    tablet.mode = .display
+    precondition(tablet.console && !tablet.monitor)
+    tablet.mode = .input
+    precondition(
+      !tablet.console && !tablet.monitor && tablet.hid && tablet.displayStatus.contains("off"))
     let target = Profile(address: "02:11:22:33:44:55", serial: "demo")
     precondition(target.valid && target.validMonitor)
     precondition(!Profile(address: "invalid").valid)
@@ -252,6 +262,9 @@ MainActor.assumeIsolated {
     for mode in [ColorScheme.light, .dark] {
       for page in [Page.desk, .settings, .display, .setup, .input] {
         d.page = page
+        let original = d.profiles[0]
+        if page == .setup { d.profiles[0] = Profile(name: "Tablet", hid: true) }
+        defer { d.profiles[0] = original }
         let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: 824, height: 632)

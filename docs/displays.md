@@ -2,6 +2,8 @@
 
 For computers, start with a working [keyboard and mouse handoff](setup.md). For a console, choose **Devices → Add console** and give it a name. Skip Bluetooth setup for display-only devices. Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
 
+For a tablet or a computer with its own screen, choose **Devices → Keyboard & mouse only**. The status below the selector confirms display switching is off. You can skip the monitor setup below. Choose **Input + display** to switch both, or **Display only** for video without input sharing.
+
 ## 1. Identify the display
 
 Install [m1ddc](https://github.com/waydabber/m1ddc) on a supported Mac. The app checks the normal Homebrew locations in /opt/homebrew/bin and /usr/local/bin.
