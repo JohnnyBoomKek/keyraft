@@ -44,7 +44,9 @@ jobs:
         working-directory: linux
         run: |
           docker pull rust:1.100
-          timeout 120 cargo test hardware::disconnect --locked -- --ignored --nocapture
+          set -o pipefail
+          timeout 120 cargo test --locked hardware::disconnect -- --exact --ignored --nocapture | tee "$RUNNER_TEMP/release-check.log"
+          grep -F 'Kernel confirmed 8 modifier and 5 button releases after disconnect' "$RUNNER_TEMP/release-check.log"
       - uses: actions/upload-artifact@v4
         with:
           name: arm64-receiver-preview

@@ -209,7 +209,9 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     if args.is_empty() || args == ["--help"] {
-        println!("keyraft --check | keyraft --check-input | keyraft MAC_ADDRESS [--disconnect-on-exit]");
+        println!(
+            "keyraft --check | keyraft --check-input | keyraft MAC_ADDRESS [--disconnect-on-exit]"
+        );
         return Ok(());
     }
     let allowed = parse_address(&args[0])?;
