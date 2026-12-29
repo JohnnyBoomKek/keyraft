@@ -9,6 +9,24 @@ struct Profile: Codable, Identifiable {
   var speed = 1.0
   var invert = false
   var monitor = false
+  var displayOnly: Bool?
+  var digit: Int?
+  var console: Bool { displayOnly == true }
+  var usesDisplay: Bool { monitor || console }
+  func port(_ code: String) -> String {
+    // These labels match the standard and tested alternate presets.
+    switch code {
+    case "15": return "DisplayPort"
+    case "17", "5": return "HDMI 1"
+    case "18", "6": return "HDMI 2"
+    default: return "Input " + code
+    }
+  }
+  var detail: String {
+    if console { return validMonitor ? "Display only · \(port(away))" : "Set up display" }
+    if !valid { return "Set up connection" }
+    return monitor ? "Keyboard and mouse · \(port(away))" : "Keyboard and mouse"
+  }
   // Missing values keep profiles from earlier releases readable.
   var keepDisplayAwake: Bool?
   var returnAttempts: Int?
@@ -73,21 +91,24 @@ enum DDC {
   private static var displayActivity: NSObjectProtocol?
   private static var attempted = false
   static func switchTo(
-    _ p: Profile, home: Bool, execute: ([String]) throws -> String = run,
+    _ p: Profile, home: Bool, explicit: Bool = false, knownInputs: Set<Int> = [],
+    execute: ([String]) throws -> String = run,
     settle: () -> Void = { Thread.sleep(forTimeInterval: 2) }
   ) throws -> String {
     guard p.validMonitor else { throw Failure("Check the serial and input numbers.") }
     let base = ["display", "serial=" + p.serial]
     let target = home ? p.home : p.away
-    if home && !attempted { return "Display unchanged." }
+    if home && !attempted && !explicit { return "Display unchanged." }
     if !home {
+      if let activity = displayActivity { ProcessInfo.processInfo.endActivity(activity) }
+      displayActivity = nil
       attempted = false
       let current = try execute(base + ["get", "input"])
-      guard Int(current) == Int(p.home) else {
-        throw Failure("Current input differs from the Mac input. No switch attempted.")
+      guard let code = Int(current), code == Int(p.home) || knownInputs.contains(code) else {
+        throw Failure("The current input is not configured. No switch attempted.")
       }
       attempted = true
-      if p.keepDisplayAwake ?? true {
+      if !p.console && (p.keepDisplayAwake ?? true) {
         displayActivity = ProcessInfo.processInfo.beginActivity(
           options: .idleDisplaySleepDisabled,
           reason: "Keep the Mac video signal available during sharing")
@@ -139,6 +160,16 @@ enum DDC {
   @Published var devices = [[String: String]]()
   @Published var trusted = false
   @Published var shortcut = 0
+  @Published var homeKey = 0
+  @Published var displayed: UUID?
+  var displayProfile: Profile? {
+    profiles.first { $0.id == displayed && $0.usesDisplay && $0.validMonitor }
+      ?? (p.usesDisplay && p.validMonitor
+        ? p : profiles.first { $0.usesDisplay && $0.validMonitor })
+  }
+  let homeName = "This Mac"
+  var keys: [Int] { [homeKey, shortcut] + profiles.map { $0.digit ?? 0 } }
+  func keyLabel(_ value: Int) -> String { value == 0 ? "Off" : "⌃ ⇧ \(value)" }
   @Published var shortcutMessage = ""
   @Published var busy = false
   @Published var askDisplay = false
@@ -148,7 +179,6 @@ enum DDC {
   var active: Bool { phase == "active" }
   var idle: Bool { phase == "idle" }
   var badge: String { active ? "Sharing" : idle ? "Local control" : "Connecting" }
-  var shortcutName: String { shortcut == 0 ? "Off" : "⌃ ⇧ \(shortcut)" }
   private var lastEnd = Date.distantPast
   private var switched: Profile?
   private var displayTask = 0
@@ -162,18 +192,21 @@ enum DDC {
     profiles =
       demo
       ? [
-        Profile(name: "Work computer", address: "02:11:22:33:44:55"),
-        Profile(name: "Test computer"),
+        Profile(
+          name: "Work computer", address: "02:11:22:33:44:55", monitor: true, digit: 2,
+          serial: "demo"),
+        Profile(name: "Game console", displayOnly: true, digit: 3, serial: "demo", away: "18"),
       ] : ((loaded?.isEmpty == false) ? loaded! : [Profile()])
     trusted = demo || KRBridge.trusted()
     if demo {
       message = "Test the connection before you share."
-      shortcut = 4
+      homeKey = 1
       return
     }
     engine.changed = { [weak self] phase, text in self?.transition(phase, text) }
-    engine.shortcut = { [weak self] in self?.toggle() }
+    engine.shortcut = { [weak self] digit in self?.pressed(digit) }
     index = min(max(0, UserDefaults.standard.integer(forKey: "selected")), profiles.count - 1)
+    homeKey = UserDefaults.standard.integer(forKey: "homeKey")
     shortcut = UserDefaults.standard.integer(forKey: "hotkey")
     applyShortcut()
     NotificationCenter.default.addObserver(
@@ -182,15 +215,59 @@ enum DDC {
   }
   func applyShortcut() {
     guard !demo else { return }
-    engine.hotKey = shortcut
-    if engine.registerShortcut() {
-      shortcutMessage = ""
-      UserDefaults.standard.set(shortcut, forKey: "hotkey")
-    } else {
-      shortcutMessage = "Shortcut unavailable. Pick a different number."
-      shortcut = 0
-      engine.hotKey = 0
-      UserDefaults.standard.set(0, forKey: "hotkey")
+    engine.removeShortcut()
+    var failed: [String] = []
+    for key in keys where key != 0 {
+      if !engine.registerDigit(key) { failed.append(keyLabel(key)) }
+    }
+    shortcutMessage =
+      failed.isEmpty ? "" : "Shortcut unavailable: " + failed.joined(separator: ", ")
+    UserDefaults.standard.set(shortcut, forKey: "hotkey")
+    UserDefaults.standard.set(homeKey, forKey: "homeKey")
+  }
+  func pressed(_ key: Int) {
+    guard key > 0 else { return }
+    if key == homeKey {
+      returnHome()
+    } else if key == shortcut {
+      toggle()
+    } else if let i = profiles.firstIndex(where: { $0.digit == key }) {
+      route(i)
+    }
+  }
+  func returnHome() {
+    if !idle {
+      toggle()
+      return
+    }
+    guard let target = displayProfile else { return }
+    switchDisplay(target, home: true, explicit: true)
+  }
+  func route(_ i: Int) {
+    guard profiles.indices.contains(i) else { return }
+    let target = profiles[i]
+    if target.console {
+      guard target.validMonitor else {
+        if idle && !busy {
+          choose(i)
+          page = .display
+        }
+        return
+      }
+      // Release the input filter before changing the picture. Avoid an intermediate
+      // home write when the new destination uses the same monitor.
+      if !idle {
+        if switched?.serial == target.serial { switched = nil }
+        toggle()
+      }
+      index = i
+      message = ""
+      switchDisplay(target, home: false, explicit: true)
+    } else if idle && !busy {
+      choose(i)
+      toggle()
+    } else if !idle && index != i {
+      message = "Return control before sharing with a different computer."
     }
   }
   func choose(_ i: Int) {
@@ -214,18 +291,32 @@ enum DDC {
       }
     }
   }
-  func switchDisplay(_ profile: Profile, home: Bool) {
+  func switchDisplay(_ profile: Profile, home: Bool, explicit: Bool = false) {
+    let known = Set(
+      profiles.filter {
+        $0.usesDisplay && $0.validMonitor && $0.serial == profile.serial && $0.home == profile.home
+      }.compactMap { Int($0.away) })
     displayMessage = home ? "Restoring Mac input…" : "Checking monitor input…"
     busy = true
     displayTask += 1
     let task = displayTask
     DDC.queue.async {
-      let result = Result { try DDC.switchTo(profile, home: home) }
+      if home {
+        let wake = Process()
+        wake.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+        wake.arguments = ["-u", "-t", "5"]
+        try? wake.run()
+      }
+      let result = Result {
+        try DDC.switchTo(profile, home: home, explicit: explicit, knownInputs: known)
+      }
       DispatchQueue.main.async {
         guard task == self.displayTask else { return }
         self.busy = false
         switch result {
-        case .success(let s): self.displayMessage = s
+        case .success(let s):
+          self.displayed = home ? nil : profile.id
+          self.displayMessage = s
         case .failure(let e):
           self.displayMessage = e.localizedDescription + " Use the monitor controls if needed."
           if !home && self.active {
@@ -238,6 +329,8 @@ enum DDC {
   }
   func inspect() {
     busy = true
+    displayTask += 1
+    let task = displayTask
     displayMessage = "Reading display…"
     let serial = p.serial
     DDC.queue.async {
@@ -247,6 +340,7 @@ enum DDC {
             ? ["display", "list", "all"] : ["display", "serial=" + serial, "get", "input"])
       }
       DispatchQueue.main.async {
+        guard task == self.displayTask else { return }
         self.busy = false
         switch result {
         case .success(let s): self.displayMessage = serial.isEmpty ? s : "Current input · " + s
@@ -265,6 +359,10 @@ enum DDC {
       }
       return
     }
+    if p.console {
+      route(index)
+      return
+    }
     NSApp.activate(ignoringOtherApps: true)
     NSApp.windows.first(where: { $0.title == "KeyRaft" })?.makeKeyAndOrderFront(nil)
     page = .desk
@@ -272,6 +370,7 @@ enum DDC {
       page = .setup
       return
     }
+    trusted = KRBridge.trusted()
     if !trusted {
       KRBridge.requestAccess()
       return
@@ -283,7 +382,7 @@ enum DDC {
     start(test: false)
   }
   func start(test: Bool) {
-    guard idle && !busy && p.valid else { return }
+    guard idle && !busy && !p.console && p.valid else { return }
     if !test && p.monitor && !p.validMonitor {
       page = .display
       displayMessage = "Enter a serial and two distinct input codes."

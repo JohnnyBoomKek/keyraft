@@ -25,4 +25,4 @@ Use [the report form](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose
 
 ## Roadmap
 
-First improve reconnect recovery and make a clean build reproducible on a second desk. Next add guided display calibration and independent per-device hotkeys. For HID, prioritize paired Linux hosts, service discovery, descriptor validation, a complete control channel, and reliable all-keys-up handling. Test tablets and consoles individually before listing support. Packaging and notarization follow repeatable installation tests.
+First improve reconnect recovery and make a clean build reproducible on a second desk. Next add guided display calibration and more shortcut options. For HID, prioritize paired Linux hosts, service discovery, descriptor validation, a complete control channel, and reliable all-keys-up handling. Test tablets and consoles individually before listing support. Packaging and notarization follow repeatable installation tests.

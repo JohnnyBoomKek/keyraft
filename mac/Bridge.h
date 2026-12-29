@@ -2,11 +2,10 @@
 NS_ASSUME_NONNULL_BEGIN
 @interface KRBridge : NSObject
 @property(copy) void (^changed)(NSString *state, NSString *message);
-@property(copy) void (^shortcut)(void);
+@property(copy) void (^shortcut)(NSInteger digit);
 @property double sensitivity;
 @property BOOL invertScroll;
-@property NSInteger hotKey;
-- (BOOL)registerShortcut;
+- (BOOL)registerDigit:(NSInteger)digit;
 - (void)removeShortcut;
 - (void)connect:(NSString *)address test:(BOOL)test hid:(BOOL)hid;
 - (void)stop;

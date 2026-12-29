@@ -16,9 +16,10 @@ extern uint64_t frame(uint8_t, uint16_t, int32_t);
   CFMachPortRef tap;
   CFRunLoopSourceRef source;
   NSTimer *timer;
-  EventHotKeyRef toggle;
+  EventHotKeyRef bindings[10];
   EventHandlerRef handler;
 }
+- (NSInteger)digitForKey:(int)key;
 - (void)forward:(CGEventRef)e type:(CGEventType)t;
 - (void)send:(uint64_t)packet;
 - (void)end:(NSString *)message;
@@ -36,7 +37,7 @@ static OSStatus togglePressed(EventHandlerCallRef ref, EventRef event,
     return eventNotHandledErr;
   KRBridge *bridge = (__bridge KRBridge *)context;
   if (bridge.shortcut)
-    bridge.shortcut();
+    bridge.shortcut(key.id);
   return noErr;
 }
 static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
@@ -50,11 +51,15 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   if (type == kCGEventKeyDown) {
     CGEventFlags combo = kCGEventFlagMaskControl | kCGEventFlagMaskShift;
     int key = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    NSInteger digit = [bridge digitForKey:key];
     if ((CGEventGetFlags(event) & combo) == combo &&
-        (key == kVK_Escape || (bridge.hotKey > 0 && bridge.hotKey < 10 &&
-                               key == digits[bridge.hotKey]))) {
-      if (!CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat))
-        [bridge stop];
+        (key == kVK_Escape || digit)) {
+      if (!CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat)) {
+        if (key == kVK_Escape)
+          [bridge stop];
+        else if (bridge.shortcut)
+          bridge.shortcut(digit);
+      }
       return NULL;
     }
   }
@@ -108,25 +113,29 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   }
   return self;
 }
+- (NSInteger)digitForKey:(int)key {
+  for (int i = 1; i <= 9; i++)
+    if (bindings[i] && digits[i] == key)
+      return i;
+  return 0;
+}
 - (void)removeShortcut {
-  if (toggle) {
-    UnregisterEventHotKey(toggle);
-    toggle = NULL;
+  for (int i = 1; i <= 9; i++) {
+    if (bindings[i])
+      UnregisterEventHotKey(bindings[i]);
+    bindings[i] = NULL;
   }
 }
-- (BOOL)registerShortcut {
-  [self removeShortcut];
-  if (!_hotKey)
-    return YES;
-  if (_hotKey < 1 || _hotKey > 9)
+- (BOOL)registerDigit:(NSInteger)digit {
+  if (digit < 1 || digit > 9 || bindings[digit])
     return NO;
   EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
   if (!handler && InstallApplicationEventHandler(
                       togglePressed, 1, &spec, (__bridge void *)self, &handler))
     return NO;
-  return RegisterEventHotKey(digits[_hotKey], controlKey | shiftKey,
-                             (EventHotKeyID){'KRft', 1},
-                             GetApplicationEventTarget(), 0, &toggle) == noErr;
+  return RegisterEventHotKey(digits[digit], controlKey | shiftKey,
+                             (EventHotKeyID){'KRft', (UInt32)digit},
+                             GetApplicationEventTarget(), 0, &bindings[digit]) == noErr;
 }
 - (void)stop {
   [self end:@"Control returned to this Mac."];

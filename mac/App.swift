@@ -102,6 +102,7 @@ struct Dashboard: View {
           let old = d.index
           d.index = 0
           d.profiles.remove(at: old)
+          d.applyShortcut()
         }
       }
       .alert("Share with this HID host?", isPresented: $d.confirmDirect) {
@@ -131,60 +132,83 @@ struct Dashboard: View {
       Spacer(minLength: 4)
     }
   }
+  func destination(
+    _ icon: String, _ title: String, _ subtitle: String, _ digit: Int,
+    _ action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack {
+        row(icon, title, subtitle)
+        if digit != 0 {
+          Text(d.keyLabel(digit)).font(.system(.callout, design: .monospaced))
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+        }
+        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
   @ViewBuilder var desk: some View {
-    RouteArt(active: d.active, hid: d.p.hid).frame(height: 206)
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        row(
-          "antenna.radiowaves.left.and.right",
-          d.p.valid ? (d.profiles.count > 1 ? "Destination" : d.p.name) : "Choose a device",
-          d.p.hid ? "Direct HID · Experimental" : "Bluetooth · Receiver app")
-        if d.profiles.count > 1 { profilePicker }
-      }
-      Divider()
-      HStack {
-        row(
-          d.p.monitor ? "display" : "keyboard",
-          d.p.monitor ? "Input and display" : "Keyboard and mouse",
-          d.p.monitor ? "Switch monitor after connecting" : "Keep both screens as they are")
-        Button("Edit") { d.page = .display }.disabled(!d.idle || d.busy)
-      }
-    }.card()
     HStack {
-      Button {
-        d.toggle()
-      } label: {
-        Label(
-          !d.idle
-            ? "Return control"
-            : !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input",
-          systemImage: d.idle ? "arrow.up.right" : "arrow.uturn.backward")
-      }.buttonStyle(PillButton(primary: true)).disabled(d.busy && d.idle)
-      if d.p.valid && d.idle {
-        Button("Test link") { d.start(test: true) }.buttonStyle(PillButton()).disabled(d.busy)
+      Text("Destinations").font(.headline)
+      Spacer()
+      Button("Manage devices") { d.page = .setup }.disabled(!d.idle || d.busy)
+    }
+    ScrollView {
+      VStack(alignment: .leading, spacing: 15) {
+        destination(
+          "desktopcomputer", d.homeName,
+          d.displayProfile.map { "Return control · " + $0.port($0.home) } ?? "Return control",
+          d.homeKey
+        ) { d.returnHome() }
+        ForEach(d.profiles.indices, id: \.self) { i in
+          let profile = d.profiles[i]
+          Divider()
+          destination(
+            profile.console ? "gamecontroller" : "laptopcomputer",
+            profile.name, profile.detail, profile.digit ?? 0
+          ) { d.route(i) }
+          .disabled(!profile.console && (!d.idle || d.busy))
+        }
+      }.card().padding(1)
+    }
+    HStack {
+      if !d.idle {
+        Button("Return control") { d.toggle() }.buttonStyle(PillButton(primary: true))
+      } else {
+        profilePicker
+        if d.p.console {
+          Button("Switch display") { d.route(d.index) }.buttonStyle(PillButton(primary: true))
+            .disabled(d.busy)
+        } else {
+          Button(
+            !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input"
+          ) { d.toggle() }
+          .buttonStyle(PillButton(primary: true)).disabled(d.busy)
+          if d.p.valid {
+            Button("Test link") { d.start(test: true) }.buttonStyle(PillButton()).disabled(d.busy)
+          }
+        }
       }
       Spacer()
-      if d.shortcut != 0 {
-        Text(d.shortcutName).font(.system(size: 13, weight: .medium, design: .monospaced))
-          .foregroundStyle(.secondary)
-      }
     }
-    VStack(alignment: .leading, spacing: 5) {
-      Text(
-        d.message.isEmpty
-          ? (d.p.valid
-            ? "Test the connection before you share."
-            : "Start with a paired computer. You can test without sharing input.") : d.message)
+    VStack(alignment: .leading, spacing: 4) {
+      if !d.message.isEmpty { Text(d.message) }
       if !d.displayMessage.isEmpty { Text(d.displayMessage).lineLimit(2) }
+      if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
+      if d.message.isEmpty && d.displayMessage.isEmpty {
+        Text(
+          d.p.console
+            ? "Display only. Keyboard and mouse stay on this Mac."
+            : "Choose a destination to switch, or test the connection first.")
+      }
     }.font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-    Spacer(minLength: 0)
     Divider()
-    HStack(spacing: 7) {
+    HStack {
       Image(systemName: d.trusted ? "checkmark.shield" : "lock")
       Text(d.trusted ? "Accessibility allowed" : "Accessibility needed for sharing")
       Spacer()
-      Button("Controls") { d.page = .input }.buttonStyle(.plain).foregroundStyle(accent).disabled(
-        !d.idle)
+      Button("Edit shortcuts") { d.page = .input }.disabled(!d.idle || d.busy)
     }.font(.caption).foregroundStyle(.secondary)
   }
   @ViewBuilder var setup: some View {
@@ -195,53 +219,78 @@ struct Dashboard: View {
         d.profiles.append(Profile(name: "Device \(d.profiles.count+1)"))
         d.choose(d.profiles.count - 1)
       }
+      Button("Add console") {
+        let source = d.displayProfile ?? d.p
+        d.profiles.append(
+          Profile(
+            name: "Game console", displayOnly: true,
+            serial: source.serial, home: source.home, away: ""))
+        d.choose(d.profiles.count - 1)
+      }
       Button("Remove") { d.askRemove = true }.disabled(d.profiles.count == 1)
     }
     VStack(alignment: .leading, spacing: 13) {
       LabeledContent("Profile name") {
         TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
       }
-      Picker("Connection", selection: $d.profiles[d.index].hid) {
-        Text("Linux receiver").tag(false)
-        Text("Direct HID · Lab").tag(true)
-      }.pickerStyle(.segmented)
-      Text(
-        d.p.hid
-          ? "Experimental Classic Bluetooth for an already paired HID host. Compatibility is unverified."
-          : "Pair both computers, then start the receiver on Linux. The setup guide has the commands."
-      ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      HStack {
-        Button("Bluetooth settings") {
-          NSWorkspace.shared.open(
-            URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+      Toggle(
+        "Display only",
+        isOn: Binding(
+          get: { d.p.console },
+          set: {
+            d.profiles[d.index].displayOnly = $0
+          }))
+      if d.p.console {
+        row(
+          "gamecontroller", "Console or video source",
+          "Switch monitor inputs without sharing your keyboard and mouse.")
+        Button("Configure display") { d.page = .display }
+      } else {
+        Picker("Connection", selection: $d.profiles[d.index].hid) {
+          Text("Linux receiver").tag(false)
+          Text("Direct HID · Lab").tag(true)
+        }.pickerStyle(.segmented)
+        Text(
+          d.p.hid
+            ? "Experimental Classic Bluetooth for an already paired HID host. Compatibility is unverified."
+            : "Pair both computers, then start the receiver on Linux. The setup guide has the commands."
+        ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Button("Bluetooth settings") {
+            NSWorkspace.shared.open(
+              URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+          }
+          Button("Load paired devices") { d.devices = KRBridge.paired() }
         }
-        Button("Load paired devices") { d.devices = KRBridge.paired() }
-      }
-      if !d.devices.isEmpty {
-        Menu("Choose paired device") {
-          ForEach(d.devices, id: \.self) { device in
-            Button(device["name"] ?? "Device") {
-              d.profiles[d.index].address = device["address"] ?? ""
-              d.profiles[d.index].name = device["name"] ?? "Device"
+        if !d.devices.isEmpty {
+          Menu("Choose paired device") {
+            ForEach(d.devices, id: \.self) { device in
+              Button(device["name"] ?? "Device") {
+                d.profiles[d.index].address = device["address"] ?? ""
+                d.profiles[d.index].name = device["name"] ?? "Device"
+              }
             }
           }
         }
-      }
-      LabeledContent("Bluetooth address") {
-        TextField(
-          "Bluetooth address", text: $d.profiles[d.index].address, prompt: Text("02:11:22:33:44:55")
-        ).font(.system(.body, design: .monospaced)).frame(width: 235)
+        LabeledContent("Bluetooth address") {
+          TextField(
+            "Bluetooth address", text: $d.profiles[d.index].address,
+            prompt: Text("02:11:22:33:44:55")
+          ).font(.system(.body, design: .monospaced)).frame(width: 235)
+        }
       }
     }.textFieldStyle(.roundedBorder).card()
-    HStack {
-      row(
-        "hand.raised", d.trusted ? "Accessibility allowed" : "Allow Accessibility",
-        "Needed to route input during sharing.")
-      if !d.trusted { Button("Allow") { KRBridge.requestAccess() } }
-    }.card()
+    if !d.p.console {
+      HStack {
+        row(
+          "hand.raised", d.trusted ? "Accessibility allowed" : "Allow Accessibility",
+          "Needed to route input during sharing.")
+        if !d.trusted { Button("Allow") { KRBridge.requestAccess() } }
+      }.card()
+    }
     HStack {
       Button("Go to my desk") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
-        !d.p.valid)
+        d.p.console ? !d.p.validMonitor : !d.p.valid)
       Spacer()
       Link(
         "Setup guide ↗",
@@ -268,41 +317,58 @@ struct Dashboard: View {
     VStack(alignment: .leading, spacing: 13) {
       settingsLink(.setup, "Profiles, Bluetooth pairing and permissions")
       Divider()
-      settingsLink(.display, d.p.monitor
-        ? "Mac input \(d.p.home) → destination input \(d.p.away)"
-        : "Automatic switching is off · Configure monitor inputs")
+      settingsLink(
+        .display,
+        d.p.usesDisplay
+          ? "Mac input \(d.p.home) → destination input \(d.p.away)"
+          : "Automatic switching is off · Configure monitor inputs")
       Divider()
-      settingsLink(.input, "Shortcut · \(d.shortcutName)    Pointer speed · \(String(format: "%.2f×", d.p.speed))")
+      settingsLink(.input, "Destination shortcuts, pointer speed and scrolling")
     }.card()
     VStack(alignment: .leading, spacing: 12) {
       Text("Monitor recovery").font(.headline)
-      Toggle("Keep the Mac display awake while sharing", isOn: Binding(
-        get: { d.p.keepDisplayAwake ?? true },
-        set: { d.profiles[d.index].keepDisplayAwake = $0 }))
+      if !d.p.console {
+        Toggle(
+          "Keep the Mac display awake while sharing",
+          isOn: Binding(
+            get: { d.p.keepDisplayAwake ?? true },
+            set: { d.profiles[d.index].keepDisplayAwake = $0 }))
+      }
       HStack {
         Text("Attempts to restore the Mac input")
         Spacer()
-        Picker("Return attempts", selection: Binding(
-          get: { d.p.attempts }, set: { d.profiles[d.index].returnAttempts = $0 })) {
+        Picker(
+          "Return attempts",
+          selection: Binding(
+            get: { d.p.attempts }, set: { d.profiles[d.index].returnAttempts = $0 })
+        ) {
           ForEach(1...3, id: \.self) { Text(String($0)).tag($0) }
         }.labelsHidden().pickerStyle(.segmented).frame(width: 120)
       }
-      Text("Applies when Follow input sharing is enabled in Display.")
-        .font(.callout).foregroundStyle(.secondary)
+      Text(
+        d.p.console
+          ? "Use the Mac shortcut to return from a console."
+          : "Applies when Follow input sharing is enabled in Display."
+      )
+      .font(.callout).foregroundStyle(.secondary)
     }.card()
     Text("Changes save automatically on this Mac.").foregroundStyle(.secondary)
   }
   @ViewBuilder var display: some View {
     profilePicker
     VStack(alignment: .leading, spacing: 13) {
-      HStack {
-        row("display", "Follow input sharing", "The Mac sends DDC/CI commands after connecting.")
-        Toggle(
-          "Follow",
-          isOn: Binding(
-            get: { d.p.monitor },
-            set: { if $0 { d.askDisplay = true } else { d.profiles[d.index].monitor = false } })
-        ).toggleStyle(.switch).labelsHidden()
+      if d.p.console {
+        row("gamecontroller", "Display only", "Switch video inputs and keep control on the Mac.")
+      } else {
+        HStack {
+          row("display", "Follow input sharing", "The Mac sends DDC/CI commands after connecting.")
+          Toggle(
+            "Follow",
+            isOn: Binding(
+              get: { d.p.monitor },
+              set: { if $0 { d.askDisplay = true } else { d.profiles[d.index].monitor = false } })
+          ).toggleStyle(.switch).labelsHidden()
+        }
       }
       Divider()
       Text("Install m1ddc, then list your displays. Enter a serial to read its current input.")
@@ -348,27 +414,51 @@ struct Dashboard: View {
       destination: URL(
         string: "https://github.com/JohnnyBoomKek/keyraft/blob/main/docs/displays.md")!)
   }
+  func bindingRow(_ name: String, _ key: Int, set: @escaping (Int) -> Void) -> some View {
+    HStack {
+      Text(name).lineLimit(1)
+      Spacer()
+      Picker(
+        name,
+        selection: Binding(
+          get: { key },
+          set: { value in
+            set(value)
+            d.applyShortcut()
+          })
+      ) {
+        Text("Off").tag(0)
+        ForEach(1...9, id: \.self) { digit in
+          Text("Control + Shift + \(digit)").tag(digit).disabled(
+            key != digit && d.keys.contains(digit))
+        }
+      }.labelsHidden().frame(width: 190)
+    }
+  }
   @ViewBuilder var input: some View {
     VStack(alignment: .leading, spacing: 14) {
-      row("command", "Global shortcut", "Toggle the selected profile while KeyRaft is running.")
-      Picker("Shortcut", selection: $d.shortcut) {
-        Text("Off").tag(0)
-        ForEach(1...9, id: \.self) { Text("Control + Shift + \($0)").tag($0) }
-      }.onChange(of: d.shortcut) { _, _ in d.applyShortcut() }
+      row("command", "Global shortcuts", "Choose a different number for each destination.")
+      bindingRow(d.homeName, d.homeKey) { d.homeKey = $0 }
+      ForEach(d.profiles.indices, id: \.self) { i in
+        bindingRow(d.profiles[i].name, d.profiles[i].digit ?? 0) { d.profiles[i].digit = $0 }
+      }
+      bindingRow("Toggle selected profile", d.shortcut) { d.shortcut = $0 }
       if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
       Divider()
       row("escape", "Emergency release", "Control + Shift + Escape always stays local.")
     }.card()
     profilePicker
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Text("Pointer speed")
-        Spacer()
-        Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
-      }
-      Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
-      Toggle("Reverse scrolling", isOn: $d.profiles[d.index].invert)
-    }.card()
+    if !d.p.console {
+      VStack(alignment: .leading, spacing: 14) {
+        HStack {
+          Text("Pointer speed")
+          Spacer()
+          Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
+        }
+        Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
+        Toggle("Reverse scrolling", isOn: $d.profiles[d.index].invert)
+      }.card()
+    }
     Text("Settings save automatically on this Mac.").foregroundStyle(.secondary)
   }
 }

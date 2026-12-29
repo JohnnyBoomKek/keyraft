@@ -1,6 +1,6 @@
 import SwiftUI
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var window: NSWindow!
   var desk: Desk!
   var item: NSStatusItem!
@@ -26,17 +26,40 @@ import SwiftUI
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "KeyRaft")
     let menu = NSMenu()
-    for (title, selector) in [
-      ("Open KeyRaft", #selector(show)), ("Settings…", #selector(settings)),
-      ("Toggle sharing", #selector(toggle)),
-      ("Quit KeyRaft", #selector(quit)),
-    ] {
-      let entry = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
-      entry.target = self
-    }
+    menu.delegate = self
     item.menu = menu
+    if CommandLine.arguments.contains("--diagnose") {
+      NSLog(
+        "KeyRaft shortcuts %d, conflicts %@, accessibility %d", desk.keys.filter { $0 > 0 }.count,
+        desk.shortcutMessage, desk.trusted ? 1 : 0)
+    }
+    if CommandLine.arguments.contains("--test-profile"),
+      desk.p.valid && !desk.p.console && !desk.p.hid
+    {
+      desk.start(test: true)
+    }
+    if CommandLine.arguments.contains("--background") { return }
     if CommandLine.arguments.contains("--settings") { settings() } else { show() }
   }
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    func add(_ name: String, _ selector: Selector, key: Int = 0) -> NSMenuItem {
+      let title = key > 0 ? name + "    " + desk.keyLabel(key) : name
+      let entry = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
+      entry.target = self
+      return entry
+    }
+    _ = add(desk.homeName, #selector(home), key: desk.homeKey)
+    for (i, profile) in desk.profiles.enumerated() {
+      add(profile.name, #selector(selectProfile(_:)), key: profile.digit ?? 0).tag = i
+    }
+    menu.addItem(.separator())
+    _ = add("Open KeyRaft", #selector(show))
+    _ = add("Settings…", #selector(settings))
+    _ = add("Quit KeyRaft", #selector(quit))
+  }
+  @objc func home() { desk.returnHome() }
+  @objc func selectProfile(_ item: NSMenuItem) { desk.route(item.tag) }
   private func installMenus() {
     let root = NSMenu()
     func submenu(_ title: String) -> NSMenu {
@@ -48,7 +71,8 @@ import SwiftUI
     let app = submenu("KeyRaft")
     app.addItem(withTitle: "Show KeyRaft", action: #selector(show), keyEquivalent: "0").target =
       self
-    app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+    app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
+      self
     app.addItem(.separator())
     app.addItem(
       withTitle: "Hide KeyRaft", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -78,7 +102,6 @@ import SwiftUI
     if desk.idle && !desk.busy { desk.page = .settings }
     show()
   }
-  @objc func toggle() { desk.toggle() }
   @objc func quit() {
     desk.engine.stop()
     NSApp.terminate(nil)
@@ -157,10 +180,12 @@ MainActor.assumeIsolated {
     try! change(false)
     attempts = 0
     do {
-      _ = try DDC.switchTo(target, home: true, execute: { _ in
-        attempts += 1
-        throw DDC.Failure("Disconnected")
-      }, settle: {})
+      _ = try DDC.switchTo(
+        target, home: true,
+        execute: { _ in
+          attempts += 1
+          throw DDC.Failure("Disconnected")
+        }, settle: {})
       fatalError("Unexpected restoration")
     } catch { precondition(attempts == 3) }
     try! change(true)
@@ -171,25 +196,38 @@ MainActor.assumeIsolated {
     _ = try! DDC.switchTo(legacy, home: false, execute: fake, settle: {})
     attempts = 0
     do {
-      _ = try DDC.switchTo(legacy, home: true, execute: { _ in
-        attempts += 1
-        throw DDC.Failure("Disconnected")
-      }, settle: {})
+      _ = try DDC.switchTo(
+        legacy, home: true,
+        execute: { _ in
+          attempts += 1
+          throw DDC.Failure("Disconnected")
+        }, settle: {})
       fatalError("Unexpected restoration")
     } catch { precondition(attempts == 1) }
-    print("Profile, monitor round-trip and recovery checks passed")
+    let console = Profile(name: "Console", displayOnly: true, digit: 3, serial: "demo", away: "18")
+    precondition(console.console && console.usesDisplay && !console.valid && console.validMonitor)
+    input = "15"
+    writes = []
+    func select(_ profile: Profile, home: Bool = false) {
+      _ = try! DDC.switchTo(
+        profile, home: home, explicit: true, knownInputs: [17, 18], execute: fake, settle: {})
+    }
+    select(console)
+    select(target)
+    select(console)
+    select(console, home: true)
+    precondition(writes == ["18", "17", "18", "15"])
+    input = "18"
+    select(console, home: true)
+    precondition(input == "15")
+    print("Profile, console routing, monitor round-trip and recovery checks passed")
     exit(0)
   }
   if CommandLine.arguments.contains("--art") {
     let d = Desk(demo: true)
-    for mode in [ColorScheme.light, .dark] {
-      render(
-        Dashboard(d: d).environment(\.colorScheme, mode),
-        "docs/images/desk-\(mode == .dark ? "dark":"light").png", 2)
-    }
     // AppKit-backed controls and scroll views need a native hosting view.
     for mode in [ColorScheme.light, .dark] {
-      for page in [Page.settings, .display, .setup, .input] {
+      for page in [Page.desk, .settings, .display, .setup, .input] {
         d.page = page
         let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
@@ -197,7 +235,8 @@ MainActor.assumeIsolated {
         host.layoutSubtreeIfNeeded()
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
-        let path = "build/\(page.rawValue)-\(mode == .dark ? "dark":"light").png"
+        let prefix = page == .desk ? "docs/images/desk" : "build/" + page.rawValue
+        let path = "\(prefix)-\(mode == .dark ? "dark":"light").png"
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
       }
     }

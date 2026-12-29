@@ -1,6 +1,6 @@
-# Let one monitor follow two computers
+# Switch one monitor between computers and consoles
 
-Start with a working [keyboard and mouse handoff](setup.md). Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
+For computers, start with a working [keyboard and mouse handoff](setup.md). For a console, choose **Devices → Add console** and give it a name. Skip Bluetooth setup for display-only devices. Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
 
 ## 1. Identify the display
 
@@ -43,9 +43,18 @@ KeyRaft tries to restore the Mac input up to three times, checking the reported 
 
 **Test link** never changes the display. A disconnect can prevent an automatic return. Some docks block DDC/CI, and some monitors accept commands only from the visible input. The software cannot guarantee recovery after power loss or a forced quit.
 
+## Add a console or another video source
+
+1. In **Devices**, choose **Add console**. Give the profile a name and select **Configure display**. You can also enable **Display only** on an existing profile.
+2. Confirm the serial and Mac input, then enter the source’s decimal input code. Use the same serial and Mac code for every profile on that monitor. The firmware determines which codes work.
+3. In **Controls**, assign a shortcut to **This Mac** before assigning one to the console. Choose different numbers for all destinations. The app must be running to receive the shortcuts.
+4. Choose the console in **My desk** or the menu bar. KeyRaft ends any active sharing session and sends a monitor command. Use the console’s controller to play. Use the **This Mac** shortcut to restore the picture, even after relaunching KeyRaft.
+
+Display-only mode controls video selection. It does not route sound or send controller, keyboard or mouse events to the console. **Control + Shift + Escape** ends a live input sharing session. Use the assigned **This Mac** shortcut for a display-only source.
+
 ## Planned work
 
 - Add a calibration assistant with a timed return and explicit picture confirmation. Never scan by blindly cycling inputs.
 - Record separate read, write and return results for each monitor, firmware and cable path. Exclude serials.
-- Add independent display-only profiles for consoles and a Linux-side return command for displays that ignore inactive inputs.
+- Add a Linux-side return command for displays that ignore inactive inputs.
 - Support multiple monitors per desk after testing partial failure and rollback.

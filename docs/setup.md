@@ -69,7 +69,7 @@ Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyR
 2. From **My desk**, click **Test link**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
 4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
-5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, choose a free Control + Shift + number to toggle your selected profile. Off is the default.
+5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Toggle selected profile** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
 
 ## Start at login on Linux
 

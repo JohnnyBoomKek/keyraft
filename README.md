@@ -1,19 +1,20 @@
 # KeyRaft
 
-**One keyboard and mouse for two computers.** Press a shortcut to send your input to a nearby computer over Bluetooth. Press it again to take control back. Each computer runs its own desktop, so there’s no video stream or Wi-Fi connection to set up.
+**Switch computers and consoles from one desk.** Choose a destination to send your keyboard and mouse to a nearby computer over Bluetooth, switch a monitor input, or do both. Each computer runs its own desktop, so there’s no video stream or Wi-Fi connection to set up.
 
 [Get started](docs/setup.md) · [Check compatibility](docs/compatibility.md) · [Share a monitor](docs/displays.md) · [How it works](docs/design.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-dark.png">
-  <img src="docs/images/desk-light.png" width="824" alt="KeyRaft showing which computer has control, the selected destination, and options to test the connection or share input">
+  <img src="docs/images/desk-light.png" width="824" alt="KeyRaft showing shortcuts for the local computer, a second computer and a display-only console">
 </picture>
 
 ## Choose how you switch
 
 - **Two screens.** Keep a reference open on one computer while you work on the other. Switch the keyboard and mouse without moving a cable or changing either screen.
 - **One shared monitor.** Connect each computer to a separate video input. On a compatible display, [let KeyRaft switch the monitor](docs/displays.md) when you switch control.
-- **Several destinations.** Save a profile for each device. Choose one at a time, with its own pointer speed, scroll direction and display settings.
+- **Console or other video source.** Choose **Devices → Add console** and enter its monitor input. Your keyboard and mouse stay local. This mode requires no pairing or receiver.
+- **Several destinations.** Give each destination a shortcut in **Controls**, or choose it from **My desk** or the keyboard menu in the menu bar.
 
 ## What you need
 
@@ -34,7 +35,7 @@ This is a source preview. Follow the [build and pairing guide](docs/setup.md) to
 1. In **Devices**, select the paired receiver. On **My desk**, choose **Test link**. Your input stays local during the test.
 2. Open a blank document on the receiver. Click **Share input** on the sender and wait for the sharing banner.
 3. Move the pointer and type a few words. Press **Control + Shift + Escape** to return control to the sender.
-4. In **Controls**, choose a shortcut to toggle sharing. The emergency shortcut stays available even if you change the toggle.
+4. In **Controls**, assign different numbers to **This Mac** and each destination. You can also assign a single shortcut to toggle the selected computer.
 
 Only keyboard and pointer events cross the link during normal use, along with connection checks. Screens, audio, files and clipboards stay on their respective computers. Use trusted devices and confirm which computer has control before typing anything sensitive.
 
