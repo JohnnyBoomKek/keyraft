@@ -213,6 +213,32 @@ struct Dashboard: View {
       Button("Edit shortcuts") { d.page = .input }.disabled(!d.idle || d.busy)
     }.font(.caption).foregroundStyle(.secondary)
   }
+  func modeButton(_ mode: Profile.Mode, _ title: String, _ symbols: [String]) -> some View {
+    let selected = d.p.mode == mode
+    return Button {
+      if mode == .combined && !d.p.usesDisplay {
+        d.askDisplay = true
+      } else {
+        d.profiles[d.index].mode = mode
+      }
+    } label: {
+      VStack(spacing: 6) {
+        HStack(spacing: 4) {
+          ForEach(symbols, id: \.self) { symbol in
+            Image(systemName: symbol)
+              .font(.system(size: symbol == "plus" ? 10 : 16, weight: .medium))
+          }
+        }.frame(height: 20).accessibilityHidden(true)
+        Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.9)
+      }
+      .frame(maxWidth: .infinity).padding(.vertical, 8)
+      .foregroundStyle(selected ? Color.ink : Color.primary)
+      .background(selected ? Color.sea : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(title)
+      .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
   @ViewBuilder var setup: some View {
     HStack {
       profilePicker
@@ -235,22 +261,12 @@ struct Dashboard: View {
       LabeledContent("Profile name") {
         TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
       }
-      Picker(
-        "Switch",
-        selection: Binding(
-          get: { d.p.mode },
-          set: { mode in
-            if mode == .combined && !d.p.usesDisplay {
-              d.askDisplay = true
-            } else {
-              d.profiles[d.index].mode = mode
-            }
-          })
-      ) {
-        Text("Keyboard & mouse only").tag(Profile.Mode.input)
-        Text("Input + display").tag(Profile.Mode.combined)
-        Text("Display only").tag(Profile.Mode.display)
-      }.pickerStyle(.segmented).labelsHidden()
+      HStack(spacing: 3) {
+        modeButton(.input, "Keyboard & mouse only", ["keyboard", "computermouse"])
+        modeButton(.combined, "Input + display", ["keyboard", "plus", "display"])
+        modeButton(.display, "Display only", ["display"])
+      }.padding(3).background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+        .accessibilityElement(children: .contain).accessibilityLabel("Switching mode")
       HStack(spacing: 7) {
         Image(systemName: "display").foregroundStyle(accent)
         Text(d.p.displayStatus).font(.callout).fixedSize(horizontal: false, vertical: true)
