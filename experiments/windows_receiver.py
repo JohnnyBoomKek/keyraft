@@ -112,24 +112,62 @@ class Receiver:
             raise errors[0]
 
 
+class ForegroundTrial:
+    """Post a fixed trial sequence only while our own entry has focus."""
+
+    def __init__(self, field):
+        self.field = field
+        user = c.WinDLL("user32", use_last_error=True)
+        user.GetForegroundWindow.restype = c.c_void_p
+        user.GetAncestor.argtypes = [c.c_void_p, DWORD]
+        user.GetAncestor.restype = c.c_void_p
+        user.SendInput.argtypes = [DWORD, c.POINTER(Input), c.c_int]
+        user.SendInput.restype = DWORD
+        self.user = user
+
+    def send(self, *, pointer=False):
+        events = []
+        receiver = Receiver(events.append)
+        if pointer:
+            # Keep the motion last so button down and up use the same location.
+            receiver.receive(struct.pack("<BBHi", 1, 1, 272, 1))
+            receiver.close()
+            receiver.receive(struct.pack("<BBHi", 2, 1, 8, 1))
+            receiver.receive(struct.pack("<BBHi", 3, 1, 12, 0))
+        else:
+            receiver.receive(struct.pack("<BBHi", 1, 1, 30, 1))
+            receiver.close()
+        batch = (Input * len(events))(*events)
+        user = self.user
+        field = self.field
+        root = user.GetAncestor(field.winfo_id(), 2)
+        if not root or root != user.GetForegroundWindow() or field.focus_get() != field:
+            return "Click this window and try again."
+        if any(user.GetAsyncKeyState(vk) & 0x8000 for vk in (16, 17, 18, 91, 92)):
+            return "Release modifier keys and try again."
+        if pointer and field.winfo_containing(*field.winfo_pointerxy()) != field:
+            return "The pointer is outside the test field."
+        count = user.SendInput(len(events), batch, c.sizeof(Input))
+        if count != len(events):
+            if count == 1:
+                user.SendInput(1, c.byref(batch[1]), c.sizeof(Input))
+            return "Windows did not accept the complete input."
+        return None
+
+
 def trial():
     """Explicit foreground trial with one fixed letter and no external input."""
     import tkinter as tk
 
     if c.windll.shell32.IsUserAnAdmin():
         raise SystemExit("Use a standard desktop account without elevation.")
-    user = c.WinDLL("user32", use_last_error=True)
-    user.GetForegroundWindow.restype = c.c_void_p
-    user.GetAncestor.argtypes = [c.c_void_p, DWORD]
-    user.GetAncestor.restype = c.c_void_p
-    user.SendInput.argtypes = [DWORD, c.POINTER(Input), c.c_int]
-    user.SendInput.restype = DWORD
     window = tk.Tk()
     window.title("KeyRaft input test")
     status = tk.StringVar(value="Select Test to send one key to this window.")
     tk.Label(window, textvariable=status, padx=20, pady=12).pack()
     entry = tk.Entry(window)
     entry.pack()
+    target = ForegroundTrial(entry)
     seen = []
     entry.bind("<KeyPress>", lambda e: seen.append("down"))
     entry.bind("<KeyRelease>", lambda e: seen.append("up"))
@@ -138,28 +176,9 @@ def trial():
         entry.delete(0, tk.END)
         entry.focus_set()
         seen.clear()
-        batch = (Input * 2)()
-        events = []
-        receiver = Receiver(events.append)
-        receiver.receive(struct.pack("<BBHi", 1, 1, 30, 1))
-        receiver.close()
-        batch[:] = events
-        root = user.GetAncestor(entry.winfo_id(), 2)
-        if (
-            not root
-            or root != user.GetForegroundWindow()
-            or window.focus_get() != entry
-        ):
-            status.set("Click this window and try again.")
-            return
-        if any(user.GetAsyncKeyState(vk) & 0x8000 for vk in (16, 17, 18, 91, 92)):
-            status.set("Release modifier keys and try again.")
-            return
-        count = user.SendInput(2, batch, c.sizeof(Input))
-        if count != 2:
-            if count == 1:
-                user.SendInput(1, c.byref(batch[1]), c.sizeof(Input))
-            status.set("Windows did not accept the complete input.")
+        message = target.send()
+        if message:
+            status.set(message)
             return
 
         def result():

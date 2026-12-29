@@ -3,14 +3,13 @@
 import ctypes as c
 import os
 import re
-import struct
 import subprocess
 import sys
 import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments"))
-from windows_receiver import DWORD, Input, Receiver
+from windows_receiver import DWORD, ForegroundTrial
 
 
 def require_ordinary_process():
@@ -61,57 +60,64 @@ def trial():
     require_ordinary_process()
     import tkinter as tk
 
-    user = c.WinDLL("user32", use_last_error=True)
-    user.GetForegroundWindow.restype = c.c_void_p
-    user.GetAncestor.argtypes = [c.c_void_p, DWORD]
-    user.GetAncestor.restype = c.c_void_p
-    user.SendInput.argtypes = [DWORD, c.POINTER(Input), c.c_int]
-    user.SendInput.restype = DWORD
     root = tk.Tk()
     root.title("KeyRaft desktop trial")
     root.geometry("480x180+80+80")
     field = tk.Entry(root)
     field.pack(expand=True, fill=tk.BOTH)
+    target = ForegroundTrial(field)
     seen = []
+    buttons = []
+    scroll = []
+    positions = []
     field.bind("<KeyPress>", lambda e: seen.append(("down", e.keysym)))
     field.bind("<KeyRelease>", lambda e: seen.append(("up", e.keysym)))
+    field.bind("<ButtonPress-1>", lambda e: buttons.append("down"))
+    field.bind("<ButtonRelease-1>", lambda e: buttons.append("up"))
+    field.bind("<MouseWheel>", lambda e: scroll.append(e.delta))
+    field.bind("<Motion>", lambda e: positions.append(e.x_root))
     root.update()
     root.lift()
     field.focus_force()
     root.update()
+    start = field.winfo_rootx() + field.winfo_width() // 2
+    middle = field.winfo_rooty() + field.winfo_height() // 2
+    sent = []
 
-    def send():
-        target = user.GetAncestor(field.winfo_id(), 2)
-        if (
-            not target
-            or target != user.GetForegroundWindow()
-            or root.focus_get() != field
-        ):
-            print("No foreground input field")
+    def mouse():
+        positions.clear()
+        error = target.send(pointer=True)
+        if error:
+            print(error)
             root.quit()
             return
-        if any(user.GetAsyncKeyState(vk) & 0x8000 for vk in (16, 17, 18, 91, 92)):
-            print("A modifier is active")
-            root.quit()
-            return
-        events = []
-        receiver = Receiver(events.append)
-        receiver.receive(struct.pack("<BBHi", 1, 1, 30, 1))
-        receiver.close()
-        batch = (Input * len(events))(*events)
-        count = user.SendInput(len(events), batch, c.sizeof(Input))
-        if count == 1:
-            user.SendInput(1, c.byref(batch[1]), c.sizeof(Input))
-        print("Foreground confirmed, SendInput count", count)
+        sent.append("mouse")
         root.after(800, root.quit)
 
-    root.after(500, send)
+    def keyboard():
+        error = target.send()
+        if error:
+            print(error)
+            root.quit()
+            return
+        sent.append("keyboard")
+        if not target.user.SetCursorPos(start, middle):
+            print("Could not position the pointer over the field")
+            root.quit()
+            return
+        root.after(500, mouse)
+
+    root.after(500, keyboard)
     root.after(5000, root.quit)
     root.mainloop()
-    passed = seen == [("down", "a"), ("up", "a")] and field.get() == "a"
-    print("Received press, character and disconnect release", passed)
+    keys = seen == [("down", "a"), ("up", "a")] and field.get() == "a"
+    clicked = buttons == ["down", "up"]
+    moved = any(x > start for x in positions)
+    wheel = scroll == [120]
+    print("Received press, character and disconnect release", keys)
+    print("Click and disconnect release", clicked, "motion", moved, "wheel", wheel)
     root.destroy()
-    return passed
+    return sent == ["keyboard", "mouse"] and keys and clicked and moved and wheel
 
 
 if __name__ == "__main__":
