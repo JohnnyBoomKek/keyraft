@@ -580,7 +580,7 @@ struct Dashboard: View {
               get: { d.p.monitor },
               set: { if $0 { d.askDisplay = true } else { d.profiles[d.index].monitor = false } })
           ).toggleStyle(.switch).labelsHidden().accessibilityLabel("Follow input sharing")
-        }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Follow input sharing")
       }
       Divider()
       if DDC.helper == nil && !d.demo {
@@ -741,7 +741,7 @@ struct Dashboard: View {
             key != digit && d.keys.contains(digit))
         }
       }.labelsHidden().frame(width: 190)
-    }
+    }.accessibilityElement(children: .contain).accessibilityLabel("Shortcut for \(name)")
   }
   @ViewBuilder var input: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -758,14 +758,16 @@ struct Dashboard: View {
     profilePicker
     if !d.p.console {
       VStack(alignment: .leading, spacing: 14) {
-        HStack {
-          Text("Pointer speed")
-          Spacer()
-          Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
-        }
-        Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
-          .accessibilityLabel("Pointer speed").accessibilityValue(
-            String(format: "%.2f times", d.p.speed))
+        VStack(alignment: .leading, spacing: 14) {
+          HStack {
+            Text("Pointer speed")
+            Spacer()
+            Text(String(format: "%.2f×", d.p.speed)).monospacedDigit()
+          }.accessibilityHidden(true)
+          Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
+            .accessibilityLabel("Pointer speed").accessibilityValue(
+              String(format: "%.2f times", d.p.speed))
+        }.accessibilityElement(children: .contain).accessibilityLabel("Pointer speed")
         Toggle(
           "Swap Command and Control",
           isOn: Binding(

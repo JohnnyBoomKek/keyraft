@@ -10,8 +10,16 @@ func text(_ element: NSObject, _ key: String) -> String {
 }
 
 @MainActor
-func find(_ element: AnyObject, _ role: String, _ name: String) -> AnyObject? {
-  if element.accessibilityRole?()?.rawValue == role, let object = element as? NSObject {
+func find(_ element: AnyObject, _ role: String, _ name: String, inNamedGroup: Bool = false)
+  -> AnyObject?
+{
+  let actualRole = element.accessibilityRole?()?.rawValue
+  if actualRole == role && inNamedGroup { return element }
+  let groupedControl = ["AXCheckBox", "AXPopUpButton", "AXSlider"].contains(role)
+  let groupMatches =
+    groupedControl && actualRole == "AXGroup"
+    && (element as? NSObject).map { text($0, "accessibilityLabel") == name } == true
+  if actualRole == role, let object = element as? NSObject {
     let keys =
       role == "AXTextField"
       ? ["accessibilityLabel", "accessibilityTitle", "accessibilityPlaceholderValue"]
@@ -22,7 +30,10 @@ func find(_ element: AnyObject, _ role: String, _ name: String) -> AnyObject? {
     }
   }
   for child in element.accessibilityChildren?() ?? [] {
-    if let match = find(child as AnyObject, role, name) { return match }
+    if let match = find(child as AnyObject, role, name, inNamedGroup: inNamedGroup || groupMatches)
+    {
+      return match
+    }
   }
   return nil
 }
