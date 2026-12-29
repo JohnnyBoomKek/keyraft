@@ -1,3 +1,4 @@
+mod check;
 use evdev::{
     uinput::VirtualDevice as Device, AttributeSet, InputEvent as Event, KeyCode as Key,
     RelativeAxisCode as Axis,
@@ -129,7 +130,13 @@ fn parse_address(value: &str) -> io::Result<[u8; 6]> {
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--check"] {
-        let _pair = devices()?;
+        check::bluetooth()?;
+        println!("Bluetooth adapter is powered on");
+        let _pair = devices().map_err(|e| {
+            io::Error::other(format!(
+                "Cannot create input devices. Check access to /dev/uinput ({e})."
+            ))
+        })?;
         println!("Virtual keyboard and mouse created successfully");
         return Ok(());
     }

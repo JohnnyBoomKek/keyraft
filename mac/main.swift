@@ -8,6 +8,10 @@ import SwiftUI
     desk = Desk()
     let checkDirect = CommandLine.arguments.contains("--check-direct")
     if checkDirect || CommandLine.arguments.contains("--check-link") {
+      guard desk.checkRadio() else {
+        print(desk.radio.text)
+        exit(1)
+      }
       guard let address = ProcessInfo.processInfo.environment["KEYRAFT_PEER"] else { exit(2) }
       desk.engine.changed = { _, text in
         print(text)
@@ -18,8 +22,10 @@ import SwiftUI
     }
     installMenus()
     window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 824, height: 632),
-      styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: 824, height: 692),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+    )
+    window.contentMinSize = NSSize(width: 824, height: 610)
     window.title = "KeyRaft"
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(rootView: Dashboard(d: desk))
@@ -30,6 +36,7 @@ import SwiftUI
     menu.delegate = self
     item.menu = menu
     if CommandLine.arguments.contains("--diagnose") {
+      NSLog("Bluetooth status %@", desk.radio.text)
       NSLog(
         "KeyRaft shortcuts %d, conflicts %@, accessibility %d", desk.keys.filter { $0 > 0 }.count,
         desk.shortcutMessage, desk.trusted ? 1 : 0)
@@ -51,14 +58,16 @@ import SwiftUI
       entry.target = self
       return entry
     }
-    _ = add(desk.homeName, #selector(home), key: desk.homeKey)
-    for (i, profile) in desk.profiles.enumerated() {
-      add(
-        profile.name + " · " + profile.actionTitle, #selector(selectProfile(_:)),
-        key: profile.digit ?? 0
-      ).tag = i
+    if !desk.firstRun {
+      _ = add(desk.homeName, #selector(home), key: desk.homeKey)
+      for (i, profile) in desk.profiles.enumerated() {
+        add(
+          profile.name + " · " + profile.actionTitle, #selector(selectProfile(_:)),
+          key: profile.digit ?? 0
+        ).tag = i
+      }
+      menu.addItem(.separator())
     }
-    menu.addItem(.separator())
     _ = add("Open KeyRaft", #selector(show))
     _ = add("Settings…", #selector(settings))
     _ = add("Quit KeyRaft", #selector(quit))
@@ -135,6 +144,19 @@ import SwiftUI
 }
 MainActor.assumeIsolated {
   let app = NSApplication.shared
+  if CommandLine.arguments.contains("--check-display") {
+    do {
+      let screens = try DDC.discover()
+      for screen in screens {
+        let input = try DDC.read(Profile(serial: screen.id))
+        print("Monitor replied with input " + input + ". No writes attempted.")
+      }
+      exit(0)
+    } catch {
+      print(error.localizedDescription)
+      exit(1)
+    }
+  }
   if CommandLine.arguments.contains("--unit") {
     let permissions = Desk(demo: true)
     var allowed = false
@@ -175,7 +197,39 @@ MainActor.assumeIsolated {
     precondition(!setup.p.hid && setup.p.mode == .input)
     setup.addDevice(.video)
     precondition(setup.p.console && setup.p.away.isEmpty)
-    let target = Profile(address: "02:11:22:33:44:55", serial: "demo")
+    precondition(Profile().home.isEmpty && Profile().away.isEmpty)
+    precondition(RadioStatus.check(.denied, power: 1) == .denied)
+    precondition(RadioStatus.check(.notDetermined, power: 1) == .permission)
+    precondition(RadioStatus.check(.restricted, power: 1) == .restricted)
+    precondition(RadioStatus.check(.allowedAlways, power: -1) == .missing)
+    precondition(RadioStatus.check(.allowedAlways, power: 0) == .off)
+    precondition(RadioStatus.check(.allowedAlways, power: 1) == .ready)
+    precondition(RadioStatus.check(.allowedAlways, power: 255) == .starting)
+    let listing = "[1] Work screen (demo) "
+    precondition(DDC.screens(listing) == [ScreenChoice(name: "Work screen", id: "demo")])
+    precondition(DDC.screens("[1] A (abc)\n[2] B (ABC)\n[3] C ()").isEmpty)
+    precondition(DDC.screens("No displays found").isEmpty)
+    let target = Profile(address: "02:11:22:33:44:55", serial: "demo", home: "15", away: "17")
+    var alt = target
+    alt.alternateInput = true
+    for raw in ["", "0", "256", "no reply", "-1"] {
+      let invalid = try? DDC.read(alt) { args in
+        if args.contains("list") { return listing }
+        precondition(args.suffix(2) == ["get", "input-alt"])
+        return raw
+      }
+      precondition(invalid == nil)
+    }
+    for response in ["", listing + "\n[2] Copy (demo)", "[1] Other (other)"] {
+      let result = try? DDC.switchTo(
+        target, home: false,
+        execute: { args in
+          precondition(args.contains("list"))
+          return response
+        }, settle: {})
+      precondition(result == nil)
+    }
+    print("Bluetooth states, monitor identity and read-only checks passed")
     precondition(target.valid && target.validMonitor)
     precondition(!Profile(address: "invalid").valid)
     precondition(!Profile(serial: "x", home: "15", away: "15").validMonitor)
@@ -189,6 +243,7 @@ MainActor.assumeIsolated {
     var writes: [String] = []
     var input = "15"
     let fake: ([String]) throws -> String = { args in
+      if args.contains("list") { return listing }
       if args.contains("set") {
         input = args.last!
         writes.append(input)
@@ -248,7 +303,8 @@ MainActor.assumeIsolated {
         }, settle: {})
       fatalError("Unexpected restoration")
     } catch { precondition(attempts == 1) }
-    let console = Profile(name: "Console", displayOnly: true, digit: 3, serial: "demo", away: "18")
+    let console = Profile(
+      name: "Console", displayOnly: true, digit: 3, serial: "demo", home: "15", away: "18")
     precondition(console.console && console.usesDisplay && !console.valid && console.validMonitor)
     input = "15"
     writes = []
@@ -264,14 +320,25 @@ MainActor.assumeIsolated {
     input = "18"
     select(console, home: true)
     precondition(input == "15")
+    writes = []
+    let alternate: ([String]) throws -> String = { args in
+      if !args.contains("list") { precondition(args.contains("input-alt")) }
+      return try fake(args)
+    }
+    _ = try! DDC.switchTo(alt, home: false, execute: alternate, settle: {})
+    _ = try! DDC.switchTo(alt, home: true, execute: alternate, settle: {})
+    precondition(writes == ["17", "15"])
     print("Profile, console routing, monitor round-trip and recovery checks passed")
     exit(0)
   }
   if CommandLine.arguments.contains("--art") {
     let d = Desk(demo: true)
+    d.screens = [ScreenChoice(name: "Desk monitor", id: "demo")]
     // AppKit-backed controls and scroll views need a native hosting view.
     for mode in [ColorScheme.light, .dark] {
-      for page in [Page.desk, .settings, .display, .setup, .input] {
+      let pages: [Page] = [.desk, .settings, .display, .setup, .input, .desk]
+      for (index, page) in pages.enumerated() {
+        d.firstRun = index == pages.count - 1
         d.page = page
         let original = d.profiles[0]
         if page == .setup {
@@ -281,11 +348,13 @@ MainActor.assumeIsolated {
         defer { d.profiles[0] = original }
         let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: 824, height: 632)
+        host.frame = NSRect(x: 0, y: 0, width: 824, height: 692)
         host.layoutSubtreeIfNeeded()
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
-        let prefix = page == .desk ? "docs/images/desk" : "build/" + page.rawValue
+        let prefix =
+          d.firstRun
+          ? "build/Welcome" : page == .desk ? "docs/images/desk" : "build/" + page.rawValue
         let path = "\(prefix)-\(mode == .dark ? "dark":"light").png"
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
       }

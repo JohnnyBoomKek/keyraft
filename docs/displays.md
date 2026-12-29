@@ -1,62 +1,41 @@
-# Switch one monitor between computers and consoles
+# Share a monitor
 
-For computers, start with a working [keyboard and mouse handoff](setup.md). For a console, choose **Devices → Add device → Console or video source** and give it a name. Skip Bluetooth setup for display-only devices. Keep both computers awake during setup. Connect each computer directly to a different input on the monitor. KeyRaft sends an input selection command over the sender’s video cable. Each computer still renders its own desktop.
+If each device has its own screen, choose **Keyboard & mouse only** in **Devices**. Both pictures stay where they are. You can skip this guide.
 
-For a tablet or a computer with its own screen, choose **Devices → Keyboard & mouse only**. The status below the selector confirms display switching is off. You can skip the monitor setup below. Choose **Input + display** to switch both, or **Display only** for video without input sharing.
+For a shared monitor, plug each device into a different video input. Wake both devices. Use the monitor’s own buttons to switch to the second device and back to the Mac before you try the app. **Keep those buttons within reach.** Some monitors stop accepting commands from a computer once its picture disappears.
 
-## 1. Identify the display
+## What you need
 
-Install [m1ddc](https://github.com/waydabber/m1ddc) on a supported Mac. The app checks the normal Homebrew locations in /opt/homebrew/bin and /usr/local/bin.
+The preview uses [m1ddc](https://github.com/waydabber/m1ddc) on a Mac with Apple silicon. Your monitor must accept input changes over the video cable. If its settings include **DDC/CI**, turn that on. Try a direct cable first, since some docks block these commands.
+
+Install the helper once using [Homebrew](https://brew.sh/).
 
 ```sh
 brew install m1ddc
-m1ddc display list all
 ```
-
-Select the correct profile in **Display**. With the serial field empty, **List displays** runs the same query. Copy the exact serial into the field and choose **Read input**. Save the result as **Mac input**. If more than one display reports the same serial or no serial is available, leave switching off.
-
-## 2. Find the other input
-
-Find the physical input selector before testing. Wake the second computer and use the monitor’s own selector to show it. If the Mac can still query the display, read the new value using a delayed Terminal command started before switching.
-
-```sh
-sleep 8
-m1ddc display serial=YOUR_SERIAL get input
-```
-
-Return with the monitor controls and inspect Terminal. If the display disappears or the read fails, keep manual switching until you have confirmed a reliable return path.
-
-Enter **decimal** input codes. For example, if the monitor reports 15 while showing the sender and 17 while showing the receiver, use 15 for **Mac input** and 17 for **Destination input**. Choose **Swap inputs** if the cables are reversed. This edits the saved codes without changing the picture.
-
-Input codes can vary by firmware. Check the [tested monitor examples](compatibility.md#monitor-input-codes) if a preset does not work. Always confirm the picture on screen as well as the reported value.
-
-## 3. Configure recovery
-
-Open **Settings** with **Command + comma** and choose the same destination. **Keep the Mac display awake while sharing** is enabled by default. It temporarily prevents idle display sleep during automatic switching and releases the hold after the return attempt, even if the monitor fails to respond. It leaves system power settings unchanged.
-
-KeyRaft tries to restore the Mac input up to three times, checking the reported input after each write. Choose one or two attempts for a shorter wait. A confirmed input code cannot guarantee a visible picture. Keep the physical selector accessible.
-
-## 4. Test a round trip
-
-1. Return the monitor to the Mac. Enter **Destination input** and enable **Follow input sharing**. Check the confirmation message.
-2. Choose **My desk → Share input**. Wait for the second desktop. The first handoff checks the current Mac input, attempts a write, then reads it back.
-3. Press **Control + Shift + Escape**. KeyRaft releases input and requests the Mac source. Allow several seconds for the video signal to settle.
-4. If the monitor stays dark, use its physical selector. Turn off automatic switching and verify the port, cable, and DDC/CI setting in the monitor menu.
-
-**Test connection** never changes the display. A disconnect can prevent an automatic return. Some docks block DDC/CI, and some monitors accept commands only from the visible input. The software cannot guarantee recovery after power loss or a forced quit.
 
 ## Add a console or another video source
 
-1. In **Devices**, choose **Add device → Console or video source**. Give the profile a name and select **Configure display**. You can also enable **Display only** on an existing profile.
-2. Confirm the serial and Mac input, then enter the source’s decimal input code. Use the same serial and Mac code for every profile on that monitor. The firmware determines which codes work.
-3. In **Controls**, assign a shortcut to **This Mac** before assigning one to the console. Choose different numbers for all destinations. The app must be running to receive the shortcuts.
-4. Choose the console in **My desk** or the menu bar. KeyRaft ends any active sharing session and sends a monitor command. Use the console’s controller to play. Use the **This Mac** shortcut to restore the picture, even after relaunching KeyRaft.
+Choose **Switch to a console or another video source** on first launch, or **Devices → Add device → Console or video source** later. Give it a familiar name. Leave **Display only** selected and choose **Set up monitor**. The keyboard and mouse stay on the Mac. Use the console controller to play. KeyRaft doesn’t route audio. You can skip Bluetooth pairing and Accessibility permission.
 
-Display-only mode controls video selection. It does not route sound or send controller, keyboard or mouse events to the console. **Control + Shift + Escape** ends a live input sharing session. Use the assigned **This Mac** shortcut for a display-only source.
+For a second computer, [test keyboard and mouse sharing](setup.md) first. Choose **Input + display** in **Devices** and open **Set up monitor**.
 
-## Planned work
+## Teach KeyRaft which picture belongs to each device
 
-- Add a calibration assistant with a timed return and explicit picture confirmation. Never scan by blindly cycling inputs.
-- Record separate read, write and return results for each monitor, firmware and cable path. Exclude serials.
-- Add a Linux-side return command for displays that ignore inactive inputs.
-- Support multiple monitors per desk after testing partial failure and rollback.
+1. Choose the monitor by name. Use **Find monitors** or **Refresh** if needed. If the app can’t identify it uniquely, use the monitor buttons instead.
+2. While you see the Mac, click **Check current input**, then **Save for this Mac**.
+3. Choose **Learn the other input…** and **Start 15-second timer**. Use the **monitor buttons** to show the other device within 15 seconds.
+4. Wait 20 seconds on that picture. Use the monitor buttons to return to the Mac. KeyRaft only reads the input during this step.
+5. If you saw the right picture and KeyRaft found a different input, click **Save input … for** your device. Check the two saved entries and choose **Done**.
+
+If the reading fails or stays the same, try again with the other device awake. Some displays can only be read while showing the Mac. Leave automatic switching off if you can’t confirm both inputs. You can still share the keyboard and mouse.
+
+## Test the return trip
+
+In **Controls**, give **This Mac** and the other device different shortcuts. Write down both and keep KeyRaft running. Try switching to the device and back with those shortcuts. A successful reading alone cannot confirm that the monitor will accept both changes.
+
+**Control + Shift + Escape** stops active keyboard and mouse sharing. For a display-only device use the **This Mac** shortcut. If the picture doesn’t return, use the monitor buttons, then turn off **Follow input sharing** for a computer or stop using the display-only shortcut.
+
+## Advanced monitor settings
+
+Input numbers vary by model and firmware. Only enter manual values that you have confirmed on your own monitor. Some LG models use alternate input commands. Changing that option clears the saved inputs, so learn both again. See the [hardware notes](compatibility.md) for examples.

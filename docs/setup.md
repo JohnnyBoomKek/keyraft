@@ -6,7 +6,7 @@ Keep both computers awake and leave automatic display switching off. If you shar
 
 ## Try a tablet without installing a receiver
 
-1. On the Mac, choose **Devices → Add device → Tablet or Bluetooth device**. Keep **Keyboard & mouse only** selected.
+1. On first launch choose **Try a tablet or phone**. Otherwise choose **Devices → Add device → Tablet or Bluetooth device**. Keep **Keyboard & mouse only** selected.
 2. Click **Bluetooth settings** in KeyRaft. This offers a Bluetooth keyboard and mouse service for two minutes during pairing. Open Bluetooth settings on the tablet and pair the two devices if supported.
 3. Choose **Find paired devices** or **Refresh**, then select the tablet under **Choose paired device**. Click **Test connection**. The test checks for a secure Bluetooth connection and both input channels without typing, moving the pointer or switching video.
 4. If the connection opens, choose **Done**. Try **Share input** with an empty note on the tablet. Verify a key press and pointer motion. Press **Control + Shift + Escape** to return.
@@ -38,7 +38,7 @@ Compare the numbers on both computers before accepting. Check for **Paired: yes*
 
 ## Linux
 
-Install Git, a C linker, BlueZ and [Rust](https://rustup.rs/) 1.88 or newer. Use your normal desktop account.
+Install Git, a C linker, BlueZ (including `bluetoothctl`), GNU coreutils (including `timeout`) and [Rust](https://rustup.rs/) 1.88 or newer. Use your normal desktop account.
 
 ```sh
 git clone https://github.com/JohnnyBoomKek/keyraft.git
@@ -47,7 +47,7 @@ cargo build --release --locked
 ./target/release/keyraft --check
 ```
 
-The check creates and drops two virtual devices without pressing any keys. If it fails, check `ls -l /dev/uinput` and `test -w /dev/uinput && echo writable`. If the node is missing, your distribution may require loading the uinput module. Ask your administrator for a narrowly scoped active-seat permission if needed. Avoid granting all users access or running the receiver as root.
+The check first looks for a powered Bluetooth adapter. If it fails there, turn on Bluetooth and check that the Bluetooth service is running. Then KeyRaft creates and drops two virtual devices without pressing any keys. If it fails, check `ls -l /dev/uinput` and `test -w /dev/uinput && echo writable`. If the node is missing, your distribution may require loading the uinput module. Ask your administrator for a narrowly scoped active-seat permission if needed. Avoid granting all users access or running the receiver as root.
 
 Start the receiver in the foreground. Replace the example address with **the Mac’s address**.
 
@@ -72,9 +72,11 @@ open ~/Applications/KeyRaft.app
 
 Use one installed copy. If you rebuild often, configure [a stable signing identity](#keep-accessibility-access-across-mac-builds) before granting Accessibility access.
 
+On first launch choose **Control a second computer**. For a console, go straight to the [monitor guide](displays.md).
+
 Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyRaft active, **Command + comma** opens the same page. Choose the destination at the top. Profile changes save automatically.
 
-1. Open **Devices** and select **Linux with KeyRaft**. Click **Find paired devices**, allow Bluetooth, then choose the computer you want to control. You can also type the **Linux controller address**.
+1. Open **Devices** and select **Linux with KeyRaft**. Choose **Allow Bluetooth** if prompted. Click **Find paired devices**, then choose the computer you want to control. You can also type the **Linux controller address**.
 2. From **My desk**, click **Test connection**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
 4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.

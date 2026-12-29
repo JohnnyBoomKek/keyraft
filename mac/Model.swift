@@ -30,13 +30,7 @@ struct Profile: Codable, Identifiable {
     }
   }
   func port(_ code: String) -> String {
-    // These labels match the standard and tested alternate presets.
-    switch code {
-    case "15": return "DisplayPort"
-    case "17", "5": return "HDMI 1"
-    case "18", "6": return "HDMI 2"
-    default: return "Input " + code
-    }
+    code.isEmpty ? "Unassigned" : "Input " + code
   }
   var icon: String { console ? "gamecontroller" : hid ? "ipad" : "laptopcomputer" }
   var actionTitle: String {
@@ -54,8 +48,10 @@ struct Profile: Codable, Identifiable {
   var returnAttempts: Int?
   var attempts: Int { min(3, max(1, returnAttempts ?? 3)) }
   var serial = ""
-  var home = "15"
-  var away = "17"
+  var home = ""
+  var away = ""
+  var alternateInput: Bool?
+  var control: String { alternateInput == true ? "input-alt" : "input" }
   var valid: Bool {
     address.range(of: "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$", options: .regularExpression) != nil
   }
@@ -85,11 +81,10 @@ enum DDC {
   static func run(_ arguments: [String]) throws -> String {
     let app = Process()
     let pipe = Pipe()
-    guard
-      let path = ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"].first(where: {
-        FileManager.default.isExecutableFile(atPath: $0)
-      })
-    else { throw Failure("Install m1ddc with Homebrew first.") }
+    guard let path = helper else {
+      throw Failure(
+        "Monitor control needs m1ddc. See the monitor guide or use keyboard and mouse only.")
+    }
     app.executableURL = URL(fileURLWithPath: path)
     app.arguments = arguments
     app.standardOutput = pipe
@@ -125,7 +120,7 @@ enum DDC {
       if let activity = displayActivity { ProcessInfo.processInfo.endActivity(activity) }
       displayActivity = nil
       attempted = false
-      let current = try execute(base + ["get", "input"])
+      let current = try read(p, execute: execute)
       guard let code = Int(current), code == Int(p.home) || knownInputs.contains(code) else {
         throw Failure("The current input is not configured. No switch attempted.")
       }
@@ -147,9 +142,10 @@ enum DDC {
     var retries = home ? p.attempts - 1 : 0
     while true {
       do {
-        _ = try execute(base + ["set", "input", target])
+        if home { try requireScreen(p.serial, execute: execute) }
+        _ = try execute(base + ["set", p.control, target])
         settle()
-        let actual = try execute(base + ["get", "input"])
+        let actual = try execute(base + ["get", p.control])
         guard Int(actual) == Int(target) else {
           throw Failure("Requested input \(target), display reported \(actual).")
         }
@@ -179,6 +175,11 @@ enum DDC {
   @Published var phase = "idle"
   @Published var message = ""
   @Published var displayMessage = ""
+  @Published var screens = [ScreenChoice]()
+  @Published var detectedInput: String?
+  @Published var learningOther = false
+  @Published var radio: RadioStatus = .permission
+  @Published var firstRun = false
   @Published var devices = [[String: String]]()
   @Published private(set) var trusted = false
   private var permissionMonitor: AnyCancellable?
@@ -201,6 +202,7 @@ enum DDC {
   func activeDigit(_ key: Int) -> Int { demo || registeredKeys.contains(key) ? key : 0 }
   @Published var busy = false
   @Published var askDisplay = false
+  @Published var askLearn = false
   @Published var askRemove = false
   @Published var confirmDirect = false
   var p: Profile { profiles[index] }
@@ -229,10 +231,13 @@ enum DDC {
       ? [
         Profile(
           name: "Work computer", address: "02:11:22:33:44:55", monitor: true, digit: 2,
-          serial: "demo"),
-        Profile(name: "Game console", displayOnly: true, digit: 3, serial: "demo", away: "18"),
+          serial: "demo", home: "15", away: "17"),
+        Profile(
+          name: "Game console", displayOnly: true, digit: 3, serial: "demo", home: "15", away: "18"),
       ] : ((loaded?.isEmpty == false) ? loaded! : [Profile()])
+    firstRun = !demo && loaded == nil
     trusted = demo || KRBridge.trusted()
+    radio = demo ? .ready : (firstRun || p.console ? .permission : .current)
     if demo {
       message = "Test the connection before you share."
       homeKey = 1
@@ -263,6 +268,13 @@ enum DDC {
   }
 
   func refreshAccessibility(_ allowed: Bool) {
+    if !demo && !firstRun && !p.console && (page == .setup || page == .settings || active) {
+      let now = RadioStatus.current
+      if radio != now {
+        if message == radio.text { message = "" }
+        radio = now
+      }
+    }
     guard allowed != trusted else { return }
     trusted = allowed
     if CommandLine.arguments.contains("--diagnose") {
@@ -277,6 +289,15 @@ enum DDC {
     if !trusted { KRBridge.requestAccess() }
   }
 
+  func checkRadio() -> Bool {
+    if !demo { radio = .current }
+    guard radio == .ready else {
+      message = radio.text
+      page = .setup
+      return false
+    }
+    return true
+  }
   func applyShortcut() {
     guard !demo else { return }
     engine.removeShortcut()
@@ -316,6 +337,11 @@ enum DDC {
     guard profiles.indices.contains(i) else { return }
     let target = profiles[i]
     if target.console {
+      if !target.validMonitor && idle && !busy {
+        choose(i)
+        page = .display
+        return
+      }
       if activeDigit(homeKey) == 0 {
         if !idle { toggle() }
         page = .input
@@ -358,14 +384,22 @@ enum DDC {
     case .video:
       device = Profile(
         name: "Game console", displayOnly: true,
-        serial: source.serial, home: source.home, away: "")
+        serial: source.serial, home: source.home, away: "", alternateInput: source.alternateInput)
     }
-    profiles.append(device)
-    choose(profiles.count - 1)
+    if firstRun {
+      profiles = [device]
+      index = 0
+      firstRun = false
+    } else {
+      profiles.append(device)
+      choose(profiles.count - 1)
+    }
+    page = .setup
   }
   func choose(_ i: Int) {
     guard idle && !busy && profiles.indices.contains(i) else { return }
     index = i
+    detectedInput = nil
     message = ""
     displayMessage = ""
   }
@@ -388,6 +422,7 @@ enum DDC {
     let known = Set(
       profiles.filter {
         $0.usesDisplay && $0.validMonitor && $0.serial == profile.serial && $0.home == profile.home
+          && $0.control == profile.control
       }.compactMap { Int($0.away) })
     displayMessage = home ? "Restoring Mac input…" : "Checking monitor input…"
     busy = true
@@ -420,24 +455,48 @@ enum DDC {
       }
     }
   }
-  func inspect() {
+  func inspect(read: Bool = false, delay: Int = 0) {
+    guard !demo && idle && !busy else { return }
     busy = true
     displayTask += 1
     let task = displayTask
-    displayMessage = "Reading display…"
-    let serial = p.serial
-    DDC.queue.async {
-      let result = Result {
-        try DDC.run(
-          serial.isEmpty
-            ? ["display", "list", "all"] : ["display", "serial=" + serial, "get", "input"])
+    let profile = p
+    learningOther = delay > 0
+    detectedInput = nil
+    displayMessage =
+      delay > 0
+      ? "Switch using the monitor buttons now. Reading in 15 seconds…"
+      : read ? "Checking the current input…" : "Finding monitors…"
+    DDC.queue.asyncAfter(deadline: .now() + .seconds(delay)) {
+      let result = Result { () throws -> ([ScreenChoice], String?) in
+        if read { return ([], try DDC.read(profile)) }
+        return (try DDC.discover(), nil)
       }
       DispatchQueue.main.async {
         guard task == self.displayTask else { return }
         self.busy = false
+        guard self.p.id == profile.id else { return }
         switch result {
-        case .success(let s): self.displayMessage = serial.isEmpty ? s : "Current input · " + s
-        case .failure(let e): self.displayMessage = e.localizedDescription
+        case .success(let (choices, value)):
+          if let value {
+            self.detectedInput = value
+            self.displayMessage =
+              self.learningOther && value == profile.home
+              ? "The monitor still reports this Mac. Try again and switch to the other device before the timer ends."
+              : "The monitor reports input " + value
+                + ". Switching and returning still need a test."
+          } else {
+            self.screens = choices
+            if choices.count == 1 && self.p.serial.isEmpty {
+              self.profiles[self.index].serial = choices[0].id
+            }
+            self.displayMessage =
+              choices.contains(where: { $0.id == self.p.serial })
+              ? "" : "Choose a connected monitor."
+          }
+        case .failure(let e):
+          if !read { self.screens = [] }
+          self.displayMessage = e.localizedDescription
         }
       }
     }
@@ -463,6 +522,7 @@ enum DDC {
       page = .setup
       return
     }
+    guard checkRadio() else { return }
     refreshAccessibility(KRBridge.trusted())
     if !trusted {
       KRBridge.requestAccess()
@@ -475,10 +535,10 @@ enum DDC {
     start(test: false)
   }
   func start(test: Bool) {
-    guard idle && !busy && !p.console && p.valid else { return }
+    guard idle && !busy && !p.console && p.valid && checkRadio() else { return }
     if !test && p.monitor && !p.validMonitor {
       page = .display
-      displayMessage = "Enter a serial and two distinct input codes."
+      displayMessage = "Choose a monitor and save both inputs first."
       return
     }
     if Date().timeIntervalSince(lastEnd) < 2.5 {
@@ -495,6 +555,10 @@ enum DDC {
     let peer = p
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
       guard let self, self.generation == ticket, self.phase == "connecting" else { return }
+      guard self.checkRadio() else {
+        self.phase = "idle"
+        return
+      }
       self.engine.connect(
         peer.address.replacingOccurrences(of: ":", with: "-"), test: test, hid: peer.hid)
     }

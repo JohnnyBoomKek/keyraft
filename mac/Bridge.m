@@ -67,6 +67,11 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   return NULL;
 }
 @implementation KRBridge
++ (NSInteger)radioPower {
+  IOBluetoothHostController *controller = IOBluetoothHostController.defaultController;
+  if (!controller) return -1;
+  return controller.powerState;
+}
 + (BOOL)trusted {
   return AXIsProcessTrusted();
 }

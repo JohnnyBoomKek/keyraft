@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)connect:(NSString *)address test:(BOOL)test hid:(BOOL)hid;
 - (nullable NSString *)preparePairing;
 - (void)stop;
++ (NSInteger)radioPower;
 + (BOOL)trusted;
 + (void)requestAccess;
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)paired;

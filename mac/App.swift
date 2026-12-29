@@ -43,7 +43,8 @@ struct Dashboard: View {
               item == d.page ? Color.sea.opacity(0.12) : .clear,
               in: RoundedRectangle(cornerRadius: 10)
             ).contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(!d.idle || d.busy)
+          }.buttonStyle(.plain).disabled(
+            !d.idle || d.busy || (d.firstRun && item != .desk && item != .setup))
         }
         Spacer()
         VStack(alignment: .leading, spacing: 9) {
@@ -77,7 +78,9 @@ struct Dashboard: View {
           }.padding(.vertical, 6).padding(.horizontal, 11).background(
             accent.opacity(0.1), in: Capsule())
         }
-        if d.page == .desk {
+        if d.firstRun && (d.page == .desk || d.page == .setup) {
+          welcome
+        } else if d.page == .desk {
           desk
         } else {
           ScrollView {
@@ -95,7 +98,7 @@ struct Dashboard: View {
         Spacer(minLength: 0)
       }.padding(29).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
-    }.frame(width: 824, height: 632).tint(accent)
+    }.frame(minWidth: 824, minHeight: 610).tint(accent)
       .alert("Enable display switching?", isPresented: $d.askDisplay) {
         Button("Cancel", role: .cancel) {}
         Button("Enable") { d.profiles[d.index].mode = .combined }
@@ -250,6 +253,61 @@ struct Dashboard: View {
       .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
+  @ViewBuilder var welcome: some View {
+    Text("What would you like to do?").font(.title2.bold())
+    Text("Pick one to get started. You can add other devices later.")
+      .foregroundStyle(.secondary)
+    VStack(spacing: 17) {
+      Button {
+        d.addDevice(.linux)
+      } label: {
+        row(
+          "laptopcomputer", "Control a second computer",
+          "Use this keyboard and mouse with a Linux computer running KeyRaft.")
+      }
+      Divider()
+      Button {
+        d.addDevice(.bluetooth)
+      } label: {
+        row(
+          "ipad", "Try a tablet or phone",
+          "Check whether your device accepts this Mac as a Bluetooth keyboard and mouse.")
+      }
+      Divider()
+      Button {
+        d.addDevice(.video)
+      } label: {
+        row(
+          "display", "Switch to a console or another video source",
+          "Check whether KeyRaft can control your monitor. Your keyboard stays here.")
+      }
+    }.buttonStyle(.plain).card()
+    Label("Nothing switches during setup.", systemImage: "checkmark.shield")
+      .foregroundStyle(.secondary)
+  }
+
+  @ViewBuilder var radioStatus: some View {
+    HStack {
+      Label(
+        d.radio.text, systemImage: d.radio == .ready ? "checkmark.circle" : "exclamationmark.circle"
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      Spacer()
+      if d.radio == .permission {
+        Button("Allow Bluetooth") {
+          d.devices = KRBridge.paired()
+          _ = d.checkRadio()
+        }
+      } else if d.radio == .denied || d.radio == .off {
+        Button("Open Settings") {
+          let path =
+            d.radio == .denied
+            ? "com.apple.preference.security?Privacy_Bluetooth" : "com.apple.BluetoothSettings"
+          NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:" + path)!)
+        }
+      }
+    }.font(.callout)
+  }
   @ViewBuilder var setup: some View {
     HStack {
       profilePicker
@@ -275,10 +333,10 @@ struct Dashboard: View {
         Image(systemName: "display").foregroundStyle(accent)
         Text(d.p.displayStatus).font(.callout).fixedSize(horizontal: false, vertical: true)
       }
-      if d.p.console {
-        Button("Configure display") { d.page = .display }
-      } else {
+      if d.p.usesDisplay { Button("Set up monitor") { d.page = .display } }
+      if !d.p.console {
         Divider()
+        radioStatus
         Picker("Other device", selection: $d.profiles[d.index].hid) {
           Text("Linux with KeyRaft").tag(false)
           Text("Tablet or other device").tag(true)
@@ -315,7 +373,7 @@ struct Dashboard: View {
               ? "No paired devices found. Check Bluetooth access and pair your device in Settings."
               : ""
           }
-        }
+        }.disabled(d.radio != .ready)
         if d.p.valid {
           let peer = d.devices.first {
             $0["address"]?.lowercased().replacingOccurrences(of: "-", with: ":")
@@ -328,7 +386,8 @@ struct Dashboard: View {
             .font(.system(.body, design: .monospaced))
         }
         HStack {
-          Button("Test connection") { d.start(test: true) }.disabled(!d.p.valid)
+          Button("Test connection") { d.start(test: true) }.disabled(
+            !d.p.valid || d.radio != .ready)
           Text(
             d.message.isEmpty
               ? (d.p.valid
@@ -350,7 +409,7 @@ struct Dashboard: View {
     }
     HStack {
       Button("Done") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
-        d.p.console ? !d.p.validMonitor : !d.p.valid)
+        (d.p.usesDisplay && !d.p.validMonitor) || (!d.p.console && !d.p.valid))
       Spacer()
       Link(
         "Setup guide ↗",
@@ -421,7 +480,9 @@ struct Dashboard: View {
         row("gamecontroller", "Display only", "Switch video inputs and keep control on the Mac.")
       } else {
         HStack {
-          row("display", "Follow input sharing", "The Mac sends DDC/CI commands after connecting.")
+          row(
+            "display", "Follow input sharing",
+            "Switch the monitor when keyboard and mouse sharing starts.")
           Toggle(
             "Follow",
             isOn: Binding(
@@ -431,44 +492,122 @@ struct Dashboard: View {
         }
       }
       Divider()
-      Text("Install m1ddc, then list your displays. Enter a serial to read its current input.")
-        .foregroundStyle(.secondary)
-      LabeledContent("Monitor serial") {
-        TextField("From List displays", text: $d.profiles[d.index].serial).frame(width: 225)
-      }
-      HStack {
-        Text("Mac input")
-        TextField("Mac", text: $d.profiles[d.index].home).frame(width: 64)
-        Spacer()
-        Text("Destination input")
-        TextField("Destination", text: $d.profiles[d.index].away).frame(width: 64)
-      }
-      HStack {
-        Button(d.p.serial.isEmpty ? "List displays" : "Read input") { d.inspect() }
-        Button("Swap inputs") {
-          let home = d.p.home
-          d.profiles[d.index].home = d.p.away
-          d.profiles[d.index].away = home
+      if DDC.helper == nil && !d.demo {
+        Text(
+          "Monitor switching needs a helper called m1ddc. You can still share your keyboard and mouse without it."
+        )
+      } else {
+        HStack {
+          if d.screens.isEmpty {
+            Text("Find a monitor connected to this Mac.")
+          } else {
+            Picker(
+              "Monitor",
+              selection: Binding(
+                get: {
+                  d.screens.contains(where: { $0.id == d.p.serial }) ? d.p.serial : ""
+                },
+                set: { serial in
+                  if serial != d.p.serial {
+                    d.profiles[d.index].serial = serial
+                    d.profiles[d.index].home = ""
+                    d.profiles[d.index].away = ""
+                    d.profiles[d.index].alternateInput = false
+                  }
+                })
+            ) {
+              Text("Choose a monitor").tag("")
+              ForEach(d.screens) { screen in
+                Text(
+                  d.screens.filter { $0.name == screen.name }.count > 1
+                    ? screen.name + " · " + String(screen.id.suffix(4)) : screen.name
+                ).tag(screen.id)
+              }
+            }
+          }
+          Spacer()
+          Button(d.screens.isEmpty ? "Find monitors" : "Refresh") { d.inspect() }
         }
-        Menu("Presets") {
-          Button("Standard · DP to HDMI 1") {
-            d.profiles[d.index].home = "15"
-            d.profiles[d.index].away = "17"
+        Text("Show this Mac on the monitor, then check its input. This won’t change the picture.")
+          .fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Button("Check current input") { d.inspect(read: true) }.disabled(d.p.serial.isEmpty)
+          if let code = d.detectedInput, !d.learningOther {
+            Button("Save for this Mac") { d.profiles[d.index].home = code }
           }
-          Button("Odyssey · DP to HDMI 1") {
-            d.profiles[d.index].home = "15"
-            d.profiles[d.index].away = "5"
-          }
-          Button("Odyssey · DP to HDMI 2") {
-            d.profiles[d.index].home = "15"
-            d.profiles[d.index].away = "6"
-          }
-        }.frame(width: 120)
+        }
+        if !d.p.home.isEmpty && !d.p.serial.isEmpty {
+          Button("Learn the other input…") { d.askLearn = true }
+        }
+        if let code = d.detectedInput, d.learningOther && !d.p.home.isEmpty && code != d.p.home {
+          Button("Save input " + code + " for " + d.p.name) { d.profiles[d.index].away = code }
+        }
+        HStack {
+          Text("This Mac").fontWeight(.medium)
+          Text(d.p.port(d.p.home))
+          Spacer()
+          Text(d.p.name).fontWeight(.medium).lineLimit(1)
+          Text(d.p.port(d.p.away))
+        }.font(.callout)
       }
       if !d.displayMessage.isEmpty { Text(d.displayMessage).textSelection(.enabled).font(.callout) }
+      if d.p.usesDisplay && d.p.validMonitor {
+        Button("Done") { d.page = .desk }.buttonStyle(PillButton(primary: true))
+      }
+      DisclosureGroup("Advanced monitor settings") {
+        VStack(spacing: 12) {
+          LabeledContent("Monitor serial") {
+            TextField(
+              "Serial",
+              text: Binding(
+                get: { d.p.serial },
+                set: { serial in
+                  d.profiles[d.index].serial = serial
+                  d.profiles[d.index].home = ""
+                  d.profiles[d.index].away = ""
+                })
+            ).frame(width: 220)
+          }
+          Toggle(
+            "Use alternate input commands for compatible LG monitors",
+            isOn: Binding(
+              get: { d.p.alternateInput == true },
+              set: { value in
+                d.profiles[d.index].alternateInput = value
+                d.profiles[d.index].home = ""
+                d.profiles[d.index].away = ""
+              }))
+          HStack {
+            Text("Mac code")
+            TextField("Code", text: $d.profiles[d.index].home).frame(width: 54)
+            Text("Other code")
+            TextField("Code", text: $d.profiles[d.index].away).frame(width: 54)
+            Button("Swap codes") {
+              let home = d.p.home
+              d.profiles[d.index].home = d.p.away
+              d.profiles[d.index].away = home
+            }
+          }
+        }.padding(.top, 8)
+      }
     }.textFieldStyle(.roundedBorder).card()
-    Text("Codes vary by firmware. Check both values with the monitor’s own controls first.")
-      .foregroundStyle(.secondary)
+      .onAppear { if !d.demo && d.screens.isEmpty && DDC.helper != nil { d.inspect() } }
+      .onChange(of: d.p.serial) { _, _ in
+        d.detectedInput = nil
+        d.displayMessage = ""
+      }
+      .onChange(of: d.p.control) { _, _ in
+        d.detectedInput = nil
+        d.displayMessage = ""
+      }
+      .alert("Learn the other input?", isPresented: $d.askLearn) {
+        Button("Cancel", role: .cancel) {}
+        Button("Start 15-second timer") { d.inspect(read: true, delay: 15) }
+      } message: {
+        Text(
+          "Use the monitor buttons to show the other device within 15 seconds. Wait 20 seconds, then use the buttons to return to this Mac. KeyRaft will only read the input. Make sure you know how to get back first."
+        )
+      }
     Link(
       "Monitor guide ↗",
       destination: URL(
