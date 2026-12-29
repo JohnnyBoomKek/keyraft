@@ -32,7 +32,7 @@ If the reading fails or stays the same, try again with the other device awake. S
 
 ## Test the return trip
 
-In **Controls**, give **This Mac** and the other device different shortcuts. Write down both and keep KeyRaft running. In **Display**, choose **Test both pictures…**. KeyRaft attempts to return after 15 seconds. Confirm only if you saw both pictures. For a console, the first switch asks you to press the return shortcut while still on the original input. Then try switching to the device and back with those shortcuts. A successful reading alone cannot confirm that the monitor will accept both changes.
+In **Controls**, give **This Mac** and the other device different shortcuts. Write down both and keep KeyRaft running. In **Display**, choose **Test both pictures…**. KeyRaft attempts to return after 15 seconds. Choose **Return now** to end the test early. If the monitor is still responding to the initial check when you cancel or time runs out, KeyRaft skips the switch. If a switch is already underway, the return waits for that command to finish. Confirm only if you saw both pictures. For a console, the first switch asks you to press the return shortcut while still on the original input. Then try switching to the device and back with those shortcuts. A successful reading alone cannot confirm that the monitor will accept both changes.
 
 **Control + Shift + Escape** stops active keyboard and mouse sharing. For a display-only device use the **This Mac** shortcut. If the picture doesn’t return, use the monitor buttons, then turn off **Follow input sharing** for a computer or stop using the display-only shortcut.
 

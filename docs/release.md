@@ -47,7 +47,7 @@ Record the submission ID. If Apple rejects the archive, inspect its log with `xc
 
 ## Check the downloaded candidate
 
-The hosted packaging test builds a local preview without uploading it. It rejects a damaged ZIP and the ad hoc signature, then launches the extracted preview twice on a fresh Mac runner. This checks startup without a saved profile. A real browser download and its first-open security prompts still need verification.
+The hosted packaging tests build a universal preview on fresh Apple silicon and Intel runners without uploading it. Each test rejects a damaged ZIP and the ad hoc signature for distribution, then launches the extracted preview twice on its native architecture. This checks startup without a saved profile. A real browser download and its first-open security prompts still need verification.
 
 On a clean Mac account, download the exact release ZIP with a browser. Get the expected SHA-256 digest and Developer ID Application certificate fingerprint from the reviewed release record. From the matching checkout run the following with those values.
 

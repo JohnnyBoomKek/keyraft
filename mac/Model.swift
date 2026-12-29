@@ -117,7 +117,7 @@ enum DDC {
   static func switchTo(
     _ p: Profile, home: Bool, explicit: Bool = false, knownInputs: Set<Int> = [],
     execute: ([String]) throws -> String = run,
-    beforeWrite: () -> Void = {},
+    beforeWrite: () throws -> Void = {},
     settle: () -> Void = { Thread.sleep(forTimeInterval: 2) }
   ) throws -> String {
     guard p.validMonitor else { throw Failure("Check the serial and input numbers.") }
@@ -132,7 +132,7 @@ enum DDC {
       guard let code = Int(current), code == Int(p.home) || knownInputs.contains(code) else {
         throw Failure("The current input is not configured. No switch attempted.")
       }
-      beforeWrite()
+      try beforeWrite()
       attempted = true
       if !p.console && (p.keepDisplayAwake ?? true) {
         displayActivity = ProcessInfo.processInfo.beginActivity(
@@ -212,6 +212,7 @@ enum DDC {
   @Published var seconds = 0
   @Published var lastPicture = ""
   var trialTimer: Timer?
+  var trialDeadline: ContinuousClock.Instant?
   var trialSawAway = false
   var probing = false
   @Published var firstRun = false
@@ -492,6 +493,7 @@ enum DDC {
     displayMessage = ""
   }
   private func interruptSetup() {
+    if trial != nil && recovery == nil { finishTrial() }
     // Invalidate the delayed start even if connect() has not reached the bridge.
     generation += 1
     discoverySession = UUID()
@@ -524,6 +526,26 @@ enum DDC {
       }
     }
   }
+  func cancelTrialRead() {
+    // The serial queue may still be reading the monitor. Revoke its write
+    // before allowing a new trial, even for the same profile.
+    displayTask += 1
+    busy = false
+    displayMessage = "Test stopped before switching. Your picture stayed here."
+  }
+
+  func prepareDisplayWrite(_ profile: Profile) -> @MainActor () throws -> Void {
+    let task = displayTask
+    let deadline = trialDeadline
+    return {
+      guard self.displayTask == task else { throw DDC.Failure("Switch cancelled.") }
+      if let deadline, ContinuousClock.now >= deadline {
+        throw DDC.Failure("The monitor took too long to respond. No switch attempted.")
+      }
+      self.saveRecovery(profile)
+    }
+  }
+
   func switchDisplay(_ profile: Profile, home: Bool, explicit: Bool = false) {
     let known = Set(
       profiles.filter {
@@ -536,6 +558,7 @@ enum DDC {
     busy = true
     displayTask += 1
     let task = displayTask
+    let prepare = prepareDisplayWrite(profile)
     DDC.queue.async {
       if home {
         let wake = Process()
@@ -547,7 +570,7 @@ enum DDC {
         try DDC.switchTo(
           profile, home: home, explicit: explicit, knownInputs: testing ? [] : known,
           beforeWrite: {
-            DispatchQueue.main.sync { self.saveRecovery(profile) }
+            try DispatchQueue.main.sync { try prepare() }
           })
       }
       DispatchQueue.main.async {
@@ -575,8 +598,7 @@ enum DDC {
             if self.recovery != nil {
               self.finishTrial()
             } else {
-              self.trialTimer?.invalidate()
-              self.trial = nil
+              self.clearTrial()
             }
           }
           if !home && self.active {

@@ -50,11 +50,20 @@ extension Desk {
       UserDefaults.standard.removeObject(forKey: "restoreDisplay")
     }
   }
-  func finishTrial() {
-    guard let profile = trial else { return }
+  func clearTrial() {
     trialTimer?.invalidate()
     trialTimer = nil
+    trialDeadline = nil
     trial = nil
+    seconds = 0
+  }
+  func finishTrial() {
+    guard let profile = trial else { return }
+    clearTrial()
+    guard recovery != nil else {
+      cancelTrialRead()
+      return
+    }
     trialReturning = profile
     switchDisplay(profile, home: true)
   }
@@ -62,20 +71,35 @@ extension Desk {
     guard !demo, idle, !busy, p.usesDisplay, p.validMonitor, trial == nil, recovery == nil else {
       return
     }
+    armTrial()
+    switchDisplay(p, home: false)
+  }
+  func tickTrial(now: ContinuousClock.Instant = .now) {
+    guard let deadline = trialDeadline else { return }
+    guard now < deadline else {
+      finishTrial()
+      return
+    }
+    let left = (deadline - now).components
+    let remaining = Int(left.seconds) + (left.attoseconds > 0 ? 1 : 0)
+    if seconds != remaining { seconds = remaining }
+  }
+  func armTrial(now: ContinuousClock.Instant = .now) {
     trial = p
     seconds = 15
+    trialDeadline = now + .seconds(seconds)
     trialSawAway = false
-    trialTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+    let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] timer in
       MainActor.assumeIsolated {
         guard let self else {
           timer.invalidate()
           return
         }
-        self.seconds -= 1
-        if self.seconds <= 0 { self.finishTrial() }
+        self.tickTrial()
       }
     }
-    switchDisplay(p, home: false)
+    trialTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 }
 

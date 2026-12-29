@@ -348,6 +348,48 @@ MainActor.assumeIsolated {
       }
       return input
     }
+    // Drive a delayed input read with a controlled clock. No display helper
+    // runs, even if the machine running the tests has a configured monitor.
+    let trialDesk = Desk(demo: true)
+    let start = ContinuousClock.now
+    trialDesk.armTrial(now: start)
+    trialDesk.busy = true
+    let cancelled = trialDesk.prepareDisplayWrite(trialDesk.p)
+    trialDesk.tickTrial(now: start + .milliseconds(12_100))
+    precondition(trialDesk.seconds == 3)
+    trialDesk.tickTrial(now: start + .seconds(23))
+    precondition(!trialDesk.busy && trialDesk.trial == nil && trialDesk.trialTimer == nil)
+    trialDesk.armTrial()
+    let stopped = trialDesk.prepareDisplayWrite(trialDesk.p)
+    trialDesk.pressed(trialDesk.homeKey)
+    precondition(trialDesk.trial == nil && trialDesk.trialReturning == nil)
+    trialDesk.armTrial()
+    let slept = trialDesk.prepareDisplayWrite(trialDesk.p)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+    precondition(trialDesk.trial == nil)
+    trialDesk.armTrial(now: start - .seconds(30))
+    let expired = trialDesk.prepareDisplayWrite(trialDesk.p)
+    for stale in [cancelled, stopped, slept, expired] {
+      do {
+        _ = try DDC.switchTo(trialDesk.p, home: false, execute: fake,
+                             beforeWrite: { try stale() }, settle: {})
+        fatalError("A cancelled or expired trial reached the display")
+      } catch {
+        precondition(writes.isEmpty && trialDesk.recovery == nil && input == "15")
+      }
+    }
+    trialDesk.clearTrial()
+    trialDesk.armTrial()
+    let allowedWrite = trialDesk.prepareDisplayWrite(trialDesk.p)
+    _ = try! DDC.switchTo(trialDesk.p, home: false, execute: fake,
+                          beforeWrite: { try allowedWrite() }, settle: {})
+    precondition(trialDesk.recovery?.id == trialDesk.p.id && input == "17")
+    _ = try! DDC.switchTo(trialDesk.p, home: true, execute: fake, settle: {})
+    trialDesk.clearTrial()
+    trialDesk.saveRecovery(nil)
+    precondition(writes == ["17", "15"])
+    writes = []
+    print("Expired, cancelled and interrupted monitor reads blocked before switching")
     func change(_ home: Bool) throws {
       _ = try DDC.switchTo(target, home: home, execute: fake, settle: {})
     }

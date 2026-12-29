@@ -39,7 +39,15 @@ jobs:
           name: receiver-preview
           path: linux/target/KeyRaft-*.tar.gz*
   mac-package:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-26-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +57,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sw_vers -productVersion
+          test "$(uname -m)" = "${{ matrix.arch }}"
           uname -m
           rustup update stable && rustup default stable
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
