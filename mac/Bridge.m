@@ -194,7 +194,32 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   [self end:@"Control returned to this Mac."];
 }
 - (void)cancelSession:(NSNotification *)n {
+  if (!NSThread.isMainThread) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self cancelSession:n]; });
+    return;
+  }
+  // Setup can be running even when the input bridge is idle.
+  [self cancelPairing];
+  [KRBridge cancelDiscovery];
   [self stop];
+  if (_interrupted) _interrupted();
+}
++ (BOOL)testInterruption {
+  // No real radio, event tap or system-wide lock notification.
+  KRBridge *bridge = [KRBridge new];
+  __block int interrupts = 0, releases = 0;
+  bridge.interrupted = ^{ interrupts++; };
+  bridge.changed = ^(NSString *state, NSString *message) {
+    if ([state isEqualToString:@"idle"]) releases++;
+  };
+  bridge->pairing = [KRHID new];
+  NSNotification *lock = [NSNotification notificationWithName:@"com.apple.screenIsLocked" object:nil];
+  [bridge cancelSession:lock];
+  if (bridge->pairing || interrupts != 1 || releases) return NO;
+  bridge->stopping = NO;
+  [bridge cancelSession:lock];
+  [bridge cancelSession:lock];
+  return bridge->stopping && interrupts == 3 && releases == 1;
 }
 - (void)end:(NSString *)message {
   if (stopping)
@@ -472,7 +497,15 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   if (hid) {
     direct = pairing ?: [KRHID new];
     pairing = nil;
-    if (![direct open:d]) {
+    // The synchronous Bluetooth API can pump the run loop. A lock or
+    // cancellation during open must never install an input filter afterwards.
+    KRHID *candidate = direct;
+    BOOL opened = [candidate open:d];
+    if (stopping || candidate != direct) {
+      [candidate close];
+      return;
+    }
+    if (!opened) {
       [self end:direct.failure ?: @"The device disconnected during setup. Try again."];
       return;
     }
@@ -562,8 +595,14 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
         if (!self.finish) return;
         IOBluetoothL2CAPChannel *channel = nil;
         if (!status && peer.isPaired &&
-            ![peer openL2CAPChannelSync:&channel withPSM:0x100f delegate:self] && channel)
+            ![peer openL2CAPChannelSync:&channel withPSM:0x100f delegate:self] && channel) {
+          if (!self.finish) {
+            [channel setDelegate:nil];
+            [channel closeChannel];
+            return;
+          }
           [self.pending addObject:channel];
+        }
         self.opening--;
         if (!self.opening && !self.pending.count) [self complete];
       });

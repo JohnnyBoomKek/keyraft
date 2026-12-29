@@ -194,6 +194,32 @@ MainActor.assumeIsolated {
     }
     precondition(KRBridge.testReports())
     print("Direct input report boundaries passed")
+    precondition(KRBridge.testInterruption())
+    let interrupted = Desk(demo: true)
+    var staleStarts = 0
+    var freshStarts = 0
+    for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                  NSWorkspace.sessionDidResignActiveNotification] {
+      let session = interrupted.discoverySession
+      interrupted.phase = "connecting"
+      interrupted.probing = true
+      interrupted.confirmDirect = true
+      interrupted.pairingUntil = Date().addingTimeInterval(120)
+      interrupted.scheduleConnection { staleStarts += 1 }
+      // In-process delivery only. No change to system power or login state.
+      NSWorkspace.shared.notificationCenter.post(name: event, object: nil)
+      precondition(interrupted.idle && !interrupted.probing && !interrupted.confirmDirect)
+      precondition(interrupted.pairingUntil == nil && interrupted.discoverySession != session)
+    }
+    // Restore the phase without scheduling anything. A stale callback must
+    // remain cancelled even when a new connection has the same UI state.
+    interrupted.phase = "connecting"
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    precondition(staleStarts == 0)
+    interrupted.scheduleConnection { freshStarts += 1 }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    precondition(staleStarts == 0 && freshStarts == 1)
+    print("Sleep, lock and user-switch cancellation checks passed")
     let permissions = Desk(demo: true)
     var allowed = false
     var updates: [Bool] = []

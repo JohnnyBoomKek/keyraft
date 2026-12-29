@@ -199,6 +199,7 @@ enum DDC {
   @Published var learningOther = false
   @Published var radio: RadioStatus = .permission
   @Published var pairingUntil: Date?
+  @Published private(set) var discoverySession = UUID()
   @Published var practice = false
   @Published var practiced = false
   @Published var waitingForHome = false
@@ -270,6 +271,7 @@ enum DDC {
           name: "Game console", displayOnly: true, digit: 3, serial: "demo", home: "15", away: "18"),
       ] : ((loaded?.isEmpty == false) ? loaded! : [Profile()])
     firstRun = !demo && loaded == nil
+    engine.interrupted = { [weak self] in self?.interruptSetup() }
     trusted = demo || KRBridge.trusted()
     radio = demo ? .ready : (firstRun || p.console ? .permission : .current)
     if demo {
@@ -489,6 +491,18 @@ enum DDC {
     message = ""
     displayMessage = ""
   }
+  private func interruptSetup() {
+    // Invalidate the delayed start even if connect() has not reached the bridge.
+    generation += 1
+    discoverySession = UUID()
+    if phase == "connecting" || pairingUntil != nil || confirmDirect {
+      message = "Connection cancelled. Choose your device to try again."
+    }
+    if phase == "connecting" { phase = "idle" }
+    pairingUntil = nil
+    probing = false
+    confirmDirect = false
+  }
   func transition(_ state: String, _ text: String) {
     if state == "idle" && probing {
       probing = false
@@ -678,17 +692,24 @@ enum DDC {
     phase = "connecting"
     message =
       test ? "Testing \(p.name) without sharing input…" : "Connecting to \(p.name)…"
-    generation += 1
-    let ticket = generation
     let peer = p
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-      guard let self, self.generation == ticket, self.phase == "connecting" else { return }
+    scheduleConnection { [weak self] in
+      guard let self else { return }
       guard self.checkRadio() else {
         self.phase = "idle"
+        self.probing = false
         return
       }
       self.engine.connect(
         peer.address.replacingOccurrences(of: ":", with: "-"), test: test, hid: peer.hid)
+    }
+  }
+  func scheduleConnection(_ connect: @escaping @MainActor () -> Void) {
+    generation += 1
+    let ticket = generation
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+      guard let self, self.generation == ticket, self.phase == "connecting" else { return }
+      connect()
     }
   }
 }

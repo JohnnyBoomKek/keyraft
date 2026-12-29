@@ -128,3 +128,14 @@ The [native ARM64 trial](https://github.com/JohnnyBoomKek/keyraft/actions/runs/5
 3. Run `./KeyRaft-aarch64/keyraft --check-input` as the desktop user. This checks virtual devices only. If the system reports an incompatible C library, [build from source](setup.md) on the computer.
 4. Run `./KeyRaft-aarch64/keyraft --check` with Bluetooth enabled. Pair the sender and use the [setup guide](setup.md) to test typing, motion and return in a blank document. Keep another local input device available.
 5. Record the board model, OS, desktop, adapter, test build, first switch and return result. Omit device addresses and typed text.
+
+## Lock, sleep and switching users
+
+The Mac unit checks exercise the interruption handler and in-process workspace notifications. They cover a pending connection, an active bridge, an idle pairing listener, repeated interruption, and an explicit new start. They do not put the computer to sleep.
+
+For a supervised trial, keep a local keyboard available on the receiving computer. Start with display switching off. Test each event separately during discovery, while waiting for a paired device, and while sharing in a blank document.
+
+1. Lock the sending computer, then unlock it. Repeat for display sleep, full sleep and wake, switching users, and closing and reopening a laptop lid where available.
+2. Confirm the receiver stops getting input. Check the pointer and a harmless key locally after return. Check that no keys remain held on the receiving computer.
+3. Verify that no earlier connection or pairing countdown resumes. Start a new connection deliberately and verify the emergency return.
+4. Record the machine, OS, event, initial state, observed return and any manual recovery. Stop on any stuck input or unintended recipient.
