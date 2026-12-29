@@ -425,7 +425,8 @@ MainActor.assumeIsolated {
     print("Profile, console routing, monitor round-trip and recovery checks passed")
     exit(0)
   }
-  if CommandLine.arguments.contains("--art") {
+  let screensOnly = CommandLine.arguments.contains("--screens")
+  if screensOnly || CommandLine.arguments.contains("--art") {
     let d = Desk(demo: true)
     d.screens = [ScreenChoice(name: "Desk monitor", id: "demo")]
     // AppKit-backed controls and scroll views need a native hosting view.
@@ -450,6 +451,7 @@ MainActor.assumeIsolated {
           d.profiles[0] = original
           d.message = savedMessage
         }
+        NSLog("Rendering %@ %@ (%d)", String(describing: mode), page.rawValue, index)
         let host = NSHostingView(
           rootView: Dashboard(d: d).environment(\.colorScheme, mode).font(
             long ? .system(size: 20) : .body))
@@ -469,6 +471,7 @@ MainActor.assumeIsolated {
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
       }
     }
+    if screensOnly { exit(0) }
     render(Mark().frame(width: 820, height: 820).padding(102), "build/icon.png", 1)
     exit(0)
   }

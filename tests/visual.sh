@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-build/KeyRaft.app/Contents/MacOS/KeyRaft --art
+build/KeyRaft.app/Contents/MacOS/KeyRaft --screens
 for prefix in build/{Welcome,Devices,Receiver,Display,Settings,Controls,Long} docs/images/desk; do
   for theme in light dark; do
     test -s "$prefix-$theme.png"
