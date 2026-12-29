@@ -26,10 +26,10 @@ struct Dashboard: View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 10) {
-          Mark().frame(width: 34, height: 34)
+          Mark().frame(width: 34, height: 34).accessibilityHidden(true)
           Text("KeyRaft").font(.system(size: 21, weight: .bold, design: .rounded))
         }.padding(.leading, 9).padding(.bottom, 32)
-        ForEach(Page.allCases, id: \.self) { item in
+        ForEach(Array(Page.allCases.enumerated()), id: \.element) { index, item in
           Button {
             d.page = item
           } label: {
@@ -43,8 +43,12 @@ struct Dashboard: View {
               item == d.page ? Color.sea.opacity(0.12) : .clear,
               in: RoundedRectangle(cornerRadius: 10)
             ).contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(
-            !d.idle || d.busy || d.trial != nil || (d.firstRun && item != .desk && item != .setup))
+          }.buttonStyle(.plain)
+            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+            .help("Open \(item.rawValue) (Command + \(index + 1))")
+            .accessibilityLabel(item.rawValue)
+            .accessibilityAddTraits(item == d.page ? .isSelected : [])
+            .disabled(!d.idle || d.busy || d.trial != nil || d.firstRun)
         }
         Spacer()
         VStack(alignment: .leading, spacing: 9) {
@@ -68,9 +72,12 @@ struct Dashboard: View {
             : "Control Shift Escape to return control")
       }.font(.system(size: 14)).padding(.horizontal, 15).padding(.vertical, 27).frame(width: 192)
         .foregroundStyle(.white).background(Color.ink)
+        .accessibilityElement(children: .contain).accessibilityLabel("Navigation")
+        .accessibilityHidden(d.firstRun)
       VStack(alignment: .leading, spacing: 18) {
         HStack {
           Text(d.page.rawValue).font(.system(size: 27, weight: .bold, design: .rounded))
+            .accessibilityAddTraits(.isHeader)
           Spacer()
           HStack(spacing: 7) {
             Circle().fill(d.idle ? accent : Color.orange).frame(width: 7, height: 7)
@@ -165,7 +172,7 @@ struct Dashboard: View {
     HStack(spacing: 12) {
       Image(systemName: icon).font(.system(size: 17)).foregroundStyle(accent).frame(
         width: 33, height: 33
-      ).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+      ).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
         Text(title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
         Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(
@@ -349,7 +356,8 @@ struct Dashboard: View {
     }
     VStack(alignment: .leading, spacing: 13) {
       LabeledContent("Device name") {
-        TextField("Name", text: $d.profiles[d.index].name).frame(width: 285)
+        TextField("Name", text: $d.profiles[d.index].name).accessibilityLabel("Device name")
+          .frame(width: 285)
       }
       HStack(spacing: 3) {
         modeButton(.input, "Keyboard & mouse only", ["keyboard", "computermouse"])
@@ -358,7 +366,7 @@ struct Dashboard: View {
       }.padding(3).background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
         .accessibilityElement(children: .contain).accessibilityLabel("Switching mode")
       HStack(spacing: 7) {
-        Image(systemName: "display").foregroundStyle(accent)
+        Image(systemName: "display").foregroundStyle(accent).accessibilityHidden(true)
         Text(d.p.displayStatus).font(.callout).fixedSize(horizontal: false, vertical: true)
       }
       if d.p.usesDisplay { Button("Set up monitor") { d.page = .display } }
@@ -480,7 +488,9 @@ struct Dashboard: View {
       HStack {
         Label(d.accessibilityStatus, systemImage: d.trusted ? "checkmark.shield" : "hand.raised")
         Spacer()
-        if !d.trusted { Button("Allow") { d.requestAccessibility() } }
+        if !d.trusted {
+          Button("Allow") { d.requestAccessibility() }.accessibilityLabel("Allow Accessibility")
+        }
       }
     }
     HStack {
@@ -571,7 +581,7 @@ struct Dashboard: View {
             isOn: Binding(
               get: { d.p.monitor },
               set: { if $0 { d.askDisplay = true } else { d.profiles[d.index].monitor = false } })
-          ).toggleStyle(.switch).labelsHidden()
+          ).toggleStyle(.switch).labelsHidden().accessibilityLabel("Follow input sharing")
         }
       }
       Divider()
@@ -656,7 +666,7 @@ struct Dashboard: View {
                   d.profiles[d.index].home = ""
                   d.profiles[d.index].away = ""
                 })
-            ).frame(width: 220)
+            ).accessibilityLabel("Monitor serial").frame(width: 220)
           }
           Toggle(
             "Use alternate input commands for compatible LG monitors",
@@ -669,9 +679,11 @@ struct Dashboard: View {
               }))
           HStack {
             Text("Mac code")
-            TextField("Code", text: $d.profiles[d.index].home).frame(width: 54)
+            TextField("Code", text: $d.profiles[d.index].home)
+              .accessibilityLabel("This computer input code").frame(width: 54)
             Text("Other code")
-            TextField("Code", text: $d.profiles[d.index].away).frame(width: 54)
+            TextField("Code", text: $d.profiles[d.index].away)
+              .accessibilityLabel("Other device input code").frame(width: 54)
             Button("Swap codes") {
               let home = d.p.home
               d.profiles[d.index].home = d.p.away
@@ -717,7 +729,7 @@ struct Dashboard: View {
       }
       Spacer()
       Picker(
-        name,
+        "Shortcut for \(name)",
         selection: Binding(
           get: { key },
           set: { value in

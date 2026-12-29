@@ -2,6 +2,12 @@
 
 These checks run separately from the standard test suite. They use temporary KeyRaft devices and synthetic events. Run them only on your own test machines. The regular receiver can stay running.
 
+## Keyboard navigation and VoiceOver
+
+On macOS, `./test.sh` opens an invisible test window with temporary device data. It reads accessibility labels, activates setup controls, expands the monitor settings and checks the five page shortcuts and the practice return shortcut. Key events go straight to that window. The test has no event tap and makes no Bluetooth connection.
+
+For the live test, use a clean account with VoiceOver and Keyboard navigation on. Keep the pointer untouched. Follow [the keyboard steps](setup.md#set-up-with-a-keyboard) and pair an actual receiver. Check that VoiceOver reads each device choice, the selected mode, the connection result and both permission prompts. Practice returning, share to a blank document, type a short sample and return. Verify that typing stays local afterwards. Record the first unclear label, unexpected focus change or step needing a pointer. Repeat the display path with a compatible screen and a supervised return. Keep the automated and live results separate.
+
 ## Disconnect during a drag
 
 On Linux, use the normal desktop account with uinput access, Docker and the local `rust:1.100` image. Run this from the linux directory.

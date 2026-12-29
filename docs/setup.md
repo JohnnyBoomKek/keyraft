@@ -6,6 +6,22 @@ Keep both computers awake and leave automatic display switching off. If you shar
 
 If two people use the receiving computer at the same time with separate screens and keyboards, check where the pointer moves before you type. The computer decides which screen gets the keyboard and mouse. If the wrong person gets control, press **Control + Shift + Escape** and stop sharing.
 
+## Set up with a keyboard
+
+On the welcome screen, move to the kind of device you want and press Space. If Tab skips buttons, turn on [Keyboard navigation](https://support.apple.com/guide/voiceover/vo2753/mac) in System Settings → Keyboard. With VoiceOver, use your VoiceOver modifier with the arrow keys to move and with Space to activate a control.
+
+Once you choose a device, these shortcuts open pages while KeyRaft is in front. Opening a page leaves the picture and keyboard where they are.
+
+| Shortcut | Page |
+| --- | --- |
+| Command + 1 | My desk |
+| Command + 2 | Devices |
+| Command + 3 | Display |
+| Command + 4 | Controls |
+| Command + 5 | Settings |
+
+In **Devices**, press Tab to move forward or Shift + Tab to move back. Choose **Keyboard & mouse only** if each device has its own screen. After pairing, choose **Test connection**, then **Practice here**. Type a few letters and press **Control + Shift + Escape**. Check for “You’re ready to return.” Press Return to finish practice.
+
 ## Try a tablet without installing a receiver
 
 1. On first launch choose **Try a tablet or phone**. Otherwise choose **Devices → Add device → Tablet or Bluetooth device**. Keep **Keyboard & mouse only** selected.

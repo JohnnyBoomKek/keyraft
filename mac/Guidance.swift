@@ -88,9 +88,10 @@ struct Practice: View {
     VStack(alignment: .leading, spacing: 14) {
       Text("Practice returning").font(.title2.bold())
       Text(
-        "Everything stays here. Type a few letters, click the target, then press Control + Shift + Escape. Nothing you type is saved."
+        "Type a few letters, then press Control + Shift + Escape. To try the mouse too, click the target. Nothing you type is saved."
       )
       TextField("Try typing here", text: $sample).textFieldStyle(.roundedBorder).focused($focused)
+        .accessibilityLabel("Practice typing")
       Button(clicked ? "Target clicked ✓" : "Click this target") {
         clicked = true
         focused = true
