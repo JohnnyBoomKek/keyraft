@@ -1,0 +1,52 @@
+name: ARM64 receiver
+on:
+  push:
+    paths:
+      - 'linux/**'
+      - '.github/workflows/arm64.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check native architecture and kernel
+        run: |
+          uname -smr
+          test "$(uname -m)" = aarch64
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if ! test -c /dev/uinput; then sudo modprobe uinput; fi
+          test -c /dev/uinput
+          sudo setfacl -m "u:$(id -u):rw" /dev/uinput
+          test "$(id -u)" != 0
+      - name: Build and test the receiver
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+          ./test.sh
+          bash tests/installer.sh
+          linux/package.sh
+      - name: Verify the extracted binary can create both input devices
+        working-directory: linux/target
+        run: |
+          sha256sum -c KeyRaft-aarch64.tar.gz.sha256
+          mkdir verify
+          tar -C verify -xzf KeyRaft-aarch64.tar.gz
+          file verify/KeyRaft-aarch64/keyraft
+          verify/KeyRaft-aarch64/keyraft --check-input
+      - name: Check kernel events and releases on disconnect
+        working-directory: linux
+        run: |
+          docker pull rust:1.100
+          timeout 120 cargo test hardware::disconnect --locked -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-receiver-preview
+          path: linux/target/KeyRaft-aarch64.tar.gz*
+          if-no-files-found: error
