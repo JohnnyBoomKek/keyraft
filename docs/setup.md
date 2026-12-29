@@ -70,7 +70,7 @@ ditto build/KeyRaft.app ~/Applications/KeyRaft.app
 open ~/Applications/KeyRaft.app
 ```
 
-Use one installed copy. This build is locally signed. Changes to the binary or location may require granting permission again.
+Use one installed copy. If you rebuild often, configure [a stable signing identity](#keep-accessibility-access-across-mac-builds) before granting Accessibility access.
 
 Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyRaft active, **Command + comma** opens the same page. Choose the destination at the top. Profile changes save automatically.
 
@@ -79,6 +79,25 @@ Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyR
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
 4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
 5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Toggle selected device** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
+
+## Keep Accessibility access across Mac builds
+
+By default, a build without a configured identity uses ad hoc signing. Its identity changes when the executable changes. macOS uses the [designated requirement](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/) to recognize an updated app.
+
+1. Run `security find-identity -p codesigning` on the Mac. Use an existing Apple Development identity, or create a dedicated local identity in Keychain Access using **Certificate Assistant → Create a Certificate**. Choose **Self Signed Root** and **Code Signing**. Keep its private key in your login keychain. A local certificate is for development on your Mac.
+2. Copy the 40-character fingerprint beside the identity name. Save it in the file below, replacing the example text. This file contains only the public fingerprint.
+3. Rebuild and install at the same location. Quit the old copy before installing. The change from ad hoc signing may require one fresh approval in **System Settings → Privacy & Security → Accessibility**.
+
+```sh
+mkdir -p "$HOME/Library/Application Support/KeyRaft"
+printf '%s\n' 'REPLACE_WITH_YOUR_CERTIFICATE_FINGERPRINT' > "$HOME/Library/Application Support/KeyRaft/signing-identity"
+./build.sh
+codesign -dr- build/KeyRaft.app
+ditto build/KeyRaft.app ~/Applications/KeyRaft.app
+open ~/Applications/KeyRaft.app
+```
+
+Keep the same certificate and bundle identifier across builds. The designated requirement should identify the signer and app, even when the executable hash changes. If the configured signer is missing, the build stops. Restore access to that identity before trying again. For a single build, `KEYRAFT_SIGN_IDENTITY` overrides the file. Use `KEYRAFT_SIGN_IDENTITY=-` only for a disposable ad hoc build.
 
 ## Start at login on Linux
 
