@@ -1,6 +1,6 @@
 # What crosses the Bluetooth link
 
-The Mac talks directly to one paired Linux computer at a time. Video stays on the machines. The link carries input and a heartbeat, with no discovery server or network socket.
+The Mac talks directly to one paired Linux computer at a time. Video stays on the machines. The link carries input and a heartbeat, without a network server. During optional setup the receiver listens on a separate Bluetooth channel for up to two minutes. PSM 0x100f returns a temporary six-digit label only to the approved, authenticated peer. It accepts no input commands. The label is a visual cross-check and grants no access.
 
 ## Session lifecycle
 

@@ -14,6 +14,7 @@ extern uint64_t frame(uint8_t, uint16_t, int32_t);
   BOOL ready, stopping, probe;
   double last, started, wheel, horiz, dx, dy;
   unsigned pending, acks;
+  NSUInteger connectionTicket;
   CFMachPortRef tap;
   CFRunLoopSourceRef source;
   NSTimer *timer;
@@ -159,6 +160,21 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
     }
   });
   return nil;
+}
++ (BOOL)checkSecureRelease {
+  if (!IsSecureEventInputEnabled()) return NO;
+  KRBridge *probe = [KRBridge new];
+  __block BOOL released = NO;
+  probe.changed = ^(NSString *state, NSString *message) {
+    released = [state isEqualToString:@"idle"];
+  };
+  // Invoke the actual filter with an unposted event. No event tap or channel.
+  probe->stopping = NO;
+  CGEventRef event = CGEventCreateKeyboardEvent(NULL,kVK_ANSI_A,true);
+  if (!event) return NO;
+  BOOL local = filter(NULL,kCGEventKeyDown,event,(__bridge void *)probe) == event;
+  CFRelease(event);
+  return local && released && probe->stopping;
 }
 + (BOOL)testReports { return [KRHID testReports]; }
 - (NSString *)connectionSteps { return direct.timeline ?: pairing.timeline ?: lastSteps ?: @""; }
@@ -440,6 +456,7 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   if (!stopping)
     return;
   stopping = NO;
+  connectionTicket++;
   probe = test;
   acks = pending = 0;
   dx = dy = horiz = wheel = 0;
@@ -464,16 +481,42 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
       return;
     }
   } else {
-    IOBluetoothL2CAPChannel *out = nil;
-    IOReturn rc = [d openL2CAPChannelSync:&out withPSM:0x1009 delegate:self];
-    if (rc || !out || stopping) {
-      [out closeChannel];
-      [self end:@"Receiver unavailable. Wait a few seconds and check the Linux "
-                @"service."];
-      return;
-    }
-    channel = out;
+    [self openReceiver:d retry:YES];
+    return;
   }
+  [self beginHeartbeat];
+}
+- (void)openReceiver:(IOBluetoothDevice *)device retry:(BOOL)retry {
+  if (stopping) return;
+  if (!device.isPaired) {
+    [self end:@"Pair this computer again in Bluetooth settings."];
+    return;
+  }
+  NSUInteger ticket = connectionTicket;
+  IOBluetoothL2CAPChannel *out = nil;
+  IOReturn rc = device.isConnected ? kIOReturnSuccess : [device openConnection];
+  if (!rc && !stopping && ticket == connectionTicket) rc = [device requestAuthentication];
+  if (!rc && !stopping && ticket == connectionTicket)
+    rc = [device openL2CAPChannelSync:&out withPSM:0x1009 delegate:self];
+  if (rc || !out || stopping || ticket != connectionTicket) {
+    [out closeChannel];
+    if (stopping || ticket != connectionTicket) return;
+    if (retry) {
+      // A stale channel can fail on first open after idle. Never retry a
+      // session that already forwarded input or was cancelled in the meantime.
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (!self->stopping && ticket == self->connectionTicket)
+          [self openReceiver:device retry:NO];
+      });
+    } else {
+      [self end:@"The other computer didn’t answer. Wake it and check that KeyRaft is running."];
+    }
+    return;
+  }
+  channel = out;
+  [self beginHeartbeat];
+}
+- (void)beginHeartbeat {
   last = NSProcessInfo.processInfo.systemUptime;
   timer = [NSTimer scheduledTimerWithTimeInterval:0.25
                                            target:self
@@ -481,5 +524,102 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
                                          userInfo:nil
                                           repeats:YES];
   [self tick:timer];
+}
+@end
+
+// The temporary setup channel is separate from the input service. It never
+// sends data and accepts only a fixed-size label from a paired computer.
+@interface KRDiscovery : NSObject <IOBluetoothL2CAPChannelDelegate>
+@property(nonatomic) NSUInteger opening;
+@property(nonatomic,strong) NSMutableSet<IOBluetoothL2CAPChannel *> *pending;
+@property(nonatomic,strong) NSMutableArray<NSDictionary<NSString *,NSString *> *> *matches;
+@property(nonatomic,copy) void (^finish)(NSArray *);
+@end
+@implementation KRDiscovery
+- (void)complete {
+  if (!self.finish) return;
+  void (^done)(NSArray *) = self.finish;
+  self.finish = nil;
+  for (IOBluetoothL2CAPChannel *channel in self.pending.copy) {
+    [channel setDelegate:nil];
+    [channel closeChannel];
+  }
+  [self.pending removeAllObjects];
+  done(self.matches.copy);
+}
+- (void)start {
+  self.matches = [NSMutableArray array];
+  self.pending = [NSMutableSet set];
+  for (IOBluetoothDevice *peer in IOBluetoothDevice.pairedDevices) {
+    if (!peer.isPaired || peer.deviceClassMajor != kBluetoothDeviceClassMajorComputer || !peer.addressString.length) continue;
+    NSString *only = NSProcessInfo.processInfo.environment[@"KEYRAFT_PEER"];
+    if (only.length && [only caseInsensitiveCompare:peer.addressString] != NSOrderedSame) continue;
+    self.opening++;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+      IOReturn status = peer.isConnected ? kIOReturnSuccess : [peer openConnection];
+      if (!status) status = [peer requestAuthentication];
+      dispatch_async(dispatch_get_main_queue(),^{
+        if (!self.finish) return;
+        IOBluetoothL2CAPChannel *channel = nil;
+        if (!status && peer.isPaired &&
+            ![peer openL2CAPChannelSync:&channel withPSM:0x100f delegate:self] && channel)
+          [self.pending addObject:channel];
+        self.opening--;
+        if (!self.opening && !self.pending.count) [self complete];
+      });
+    });
+  }
+  if (!self.opening) [self complete];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6*NSEC_PER_SEC),dispatch_get_main_queue(),^{ [self complete]; });
+}
+- (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)channel {
+  [self.pending removeObject:channel];
+  if (!self.opening && !self.pending.count) [self complete];
+}
+- (void)l2capChannelOpenComplete:(IOBluetoothL2CAPChannel *)channel status:(IOReturn)status {
+  if (status && channel) [self l2capChannelClosed:channel];
+}
+- (void)l2capChannelData:(IOBluetoothL2CAPChannel *)channel data:(void *)bytes length:(size_t)n {
+  if (!self.finish || ![self.pending containsObject:channel]) return;
+  IOBluetoothDevice *device = channel.device;
+  if (n == 14 && device.isPaired && device.addressString.length) {
+    NSString *label = [[NSString alloc] initWithBytes:bytes length:n encoding:NSASCIIStringEncoding];
+    if (label) [self.matches addObject:@{@"label":label,@"address":device.addressString,@"name":device.name ?: @"Computer"}];
+  }
+  [channel setDelegate:nil];
+  [channel closeChannel];
+  [self l2capChannelClosed:channel];
+}
+@end
+
+static KRDiscovery *activeSearch;
+static NSUInteger searchGeneration;
+@implementation KRBridge (SetupDiscovery)
++ (void)cancelDiscovery {
+  searchGeneration++;
+  [activeSearch complete];
+  activeSearch = nil;
+}
++ (void)findReceivers:(void (^)(NSArray<NSDictionary<NSString *,NSString *> *> *))completion {
+  [self cancelDiscovery];
+  NSUInteger generation = searchGeneration;
+  activeSearch = [KRDiscovery new];
+  activeSearch.finish = ^(NSArray *results) {
+    if (generation != searchGeneration) return;
+    if (results.count) {
+      completion(results);
+      return;
+    }
+    // Some adapters drop the first channel after an idle period.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+      if (generation != searchGeneration) return;
+      activeSearch = [KRDiscovery new];
+      activeSearch.finish = ^(NSArray *retry) {
+        if (generation == searchGeneration) completion(retry);
+      };
+      [activeSearch start];
+    });
+  };
+  [activeSearch start];
 }
 @end

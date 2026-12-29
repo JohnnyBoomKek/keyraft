@@ -5,7 +5,32 @@ import SwiftUI
   var desk: Desk!
   var item: NSStatusItem!
   func applicationDidFinishLaunching(_ note: Notification) {
+    if CommandLine.arguments.contains("--verify-secure") {
+      Task { @MainActor in
+        if await checkSecureField() {
+          print("Secure field released the filter synchronously.")
+          exit(0)
+        }
+        exit(1)
+      }
+      return
+    }
+    if CommandLine.arguments.contains("--check-peripheral") {
+      let probe = PeripheralProbe()
+      probe.run()
+      print(probe.result ?? "Peripheral registration timed out.")
+      exit(probe.result == nil ? 1 : 0)
+    }
     desk = Desk()
+    if CommandLine.arguments.contains("--check-discovery") {
+      guard desk.checkRadio() else { exit(2) }
+      KRBridge.findReceivers { records in
+        let found = records.compactMap(ReceiverChoice.init)
+        print("Nearby receivers: " + String(found.count))
+        exit(found.isEmpty ? 1 : 0)
+      }
+      return
+    }
     let checkDirect = CommandLine.arguments.contains("--check-direct")
     if checkDirect || CommandLine.arguments.contains("--check-link") {
       guard desk.checkRadio() else {
@@ -163,6 +188,10 @@ MainActor.assumeIsolated {
     }
   }
   if CommandLine.arguments.contains("--unit") {
+    precondition(ReceiverChoice(["address": "peer", "label": "KeyRaft 000123"])?.code == "000123")
+    for invalid in ["KeyRaft 123", "KeyRaft 1234567", "KeyRaft 12345a", "Other 000123"] {
+      precondition(ReceiverChoice(["address": "peer", "label": invalid]) == nil)
+    }
     precondition(KRBridge.testReports())
     print("Direct input report boundaries passed")
     let permissions = Desk(demo: true)
@@ -401,7 +430,7 @@ MainActor.assumeIsolated {
     d.screens = [ScreenChoice(name: "Desk monitor", id: "demo")]
     // AppKit-backed controls and scroll views need a native hosting view.
     for mode in [ColorScheme.light, .dark] {
-      let pages: [Page] = [.desk, .settings, .display, .setup, .input, .desk, .desk]
+      let pages: [Page] = [.desk, .settings, .display, .setup, .setup, .input, .desk, .desk]
       for (index, page) in pages.enumerated() {
         d.firstRun = index == pages.count - 1
         d.page = page
@@ -412,8 +441,9 @@ MainActor.assumeIsolated {
           d.profiles[0].name = String(repeating: "Büro am großen Fenster ", count: 4)
           d.message = "Bluetooth is off. Turn it on in Settings."
         }
+        let receiver = page == .setup && pages[index - 1] == .setup
         if page == .setup {
-          d.profiles[0] = Profile(name: "Tablet", hid: true)
+          d.profiles[0] = receiver ? Profile() : Profile(name: "Tablet", hid: true)
           d.message = ""
         }
         defer {
@@ -429,10 +459,12 @@ MainActor.assumeIsolated {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         let prefix =
-          long
-          ? "build/Long"
-          : d.firstRun
-            ? "build/Welcome" : page == .desk ? "docs/images/desk" : "build/" + page.rawValue
+          receiver
+          ? "build/Receiver"
+          : long
+            ? "build/Long"
+            : d.firstRun
+              ? "build/Welcome" : page == .desk ? "docs/images/desk" : "build/" + page.rawValue
         let path = "\(prefix)-\(mode == .dark ? "dark":"light").png"
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
       }

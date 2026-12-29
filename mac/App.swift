@@ -376,6 +376,7 @@ struct Dashboard: View {
             : "Start KeyRaft on the Linux computer, then choose it from your paired Bluetooth devices."
         )
         .fixedSize(horizontal: false, vertical: true)
+        if !d.p.hid { FindReceiver(d: d).id(d.p.id) }
         HStack {
           Button("Bluetooth settings") {
             if d.p.hid {

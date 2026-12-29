@@ -84,6 +84,15 @@ Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyR
 4. Choose **Practice here** and try Control + Shift + Escape locally. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
 5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Switch to the selected device and back** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
 
+## Find the other computer by name
+
+1. Pair the computers in Bluetooth settings. In the graphical receiver installer, choose the paired computer you trust and approve it.
+2. Choose **Show this computer**. To repeat this step later, open **Show-KeyRaft** from the extracted folder. The receiver shows a six-digit number for two minutes. This optional step uses Python 3.
+3. On the sender, open **Devices → KeyRaft app → Find KeyRaft**. It asks paired computers for the temporary setup number. Select the computer that shows the same number, then confirm **Yes, use this computer**. Cancel if they differ.
+4. Click **Test connection**. Sharing starts only when you choose it. If the computer doesn’t appear, close the setup window, wait a few seconds and use **Find paired devices** instead.
+
+The matching number helps identify a screen. Bluetooth pairing and the receiver’s approved sender setting control access. Changing the saved device on the sender never changes who the receiver trusts.
+
 ## Keep Accessibility access across Mac builds
 
 By default, a build without a configured identity uses ad hoc signing. Its identity changes when the executable changes. macOS uses the [designated requirement](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/) to recognize an updated app.

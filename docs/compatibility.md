@@ -28,6 +28,8 @@ The simulated monitor backend completed 100 round trips with zero failures. Sepa
 
 A static ARM64 receiver cross-build succeeded. No ARM hardware trial has been completed. See [platform experiments](../experiments/README.md) and the [release checklist](release.md).
 
+The [hardware test notes](hardware-tests.md) cover 200 Bluetooth pointer events, kernel-level disconnect releases, a native secure text field and a Bluetooth Low Energy service registration test. The optional discovery check found the paired computer while its setup listener was open and returned no matches after it closed. Some cold connection attempts failed, so keep the manual paired-device option available.
+
 ## Monitor input codes
 
 | Example | DisplayPort | HDMI 1 | HDMI 2 |

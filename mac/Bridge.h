@@ -15,10 +15,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)listenForPeer:(NSString *)address;
 - (NSString *)connectionSteps;
 + (BOOL)testReports;
++ (BOOL)checkSecureRelease;
 - (void)stop;
 + (NSInteger)radioPower;
 + (BOOL)trusted;
 + (void)requestAccess;
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)paired;
+@end
+@interface KRBridge (SetupDiscovery)
++ (void)cancelDiscovery;
++ (void)findReceivers:(void (^)(NSArray<NSDictionary<NSString *,NSString *> *> *))completion;
 @end
 NS_ASSUME_NONNULL_END

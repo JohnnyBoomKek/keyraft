@@ -15,11 +15,14 @@ if [[ $1 == --list ]]; then echo 02:11:22:33:44:55; fi
 if [[ $1 == --question && -n ${CANCEL:-} ]]; then exit 1; fi
 exit 0
 MOCK
-chmod +x keyraft bluetoothctl systemctl zenity
+printf '#!/bin/bash\ntouch "$HOME/shown"\n' > Show-KeyRaft
+chmod +x keyraft bluetoothctl systemctl zenity Show-KeyRaft
 CANCEL=1 ./Install-KeyRaft
 test ! -f "$HOME/.local/bin/keyraft"
+test ! -f "$HOME/shown"
 ./Install-KeyRaft
 test -x "$HOME/.local/bin/keyraft"
+test -f "$HOME/shown"
 grep -q '^KEYRAFT_MAC=02:11:22:33:44:55$' "$HOME/.config/keyraft/receiver.env"
 grep -q 'restart keyraft.service' "$HOME/service-calls"
 ./Install-KeyRaft

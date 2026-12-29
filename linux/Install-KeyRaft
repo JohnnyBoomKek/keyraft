@@ -39,4 +39,10 @@ systemctl --user enable keyraft.service
 systemctl --user restart keyraft.service
 sleep 1
 systemctl --user is-active --quiet keyraft.service
-zenity --info --title=KeyRaft --text="Ready. Choose this computer in KeyRaft on the other screen and click Test connection."
+if [[ -x ./Show-KeyRaft ]] && command -v python3 >/dev/null; then
+  if zenity --question --title=KeyRaft --text="Show this receiver to the computer you approved for two minutes?" --ok-label="Show this computer" --cancel-label="Skip"; then
+    ./Show-KeyRaft
+  fi
+else
+  zenity --info --title=KeyRaft --text="Ready. Choose this computer in KeyRaft on the other screen and click Test connection."
+fi

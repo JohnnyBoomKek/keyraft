@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Show a matching number to the already approved sender for up to two minutes."""
+import re
+import secrets
+import select
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def approved():
+    config = Path.home() / ".config/keyraft/receiver.env"
+    match = re.search(r"^KEYRAFT_MAC=((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})$",
+                      config.read_text(), re.MULTILINE)
+    if not match:
+        raise ValueError("Choose the paired sender in Install-KeyRaft first.")
+    return match[1].upper()
+
+
+def show(check):
+    peer = approved()
+    code = f"{secrets.randbelow(1000000):06d}"
+    dialog = None
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP) as server:
+        server.setsockopt(274, 4, bytes([3, 0]))  # BT_SECURITY_HIGH
+        server.bind(("00:00:00:00:00:00", 0x100F))
+        server.listen(1)
+        if check:
+            print("Temporary KeyRaft marker registered", flush=True)
+        else:
+            dialog = subprocess.Popen(["zenity", "--info", "--title=KeyRaft",
+                "--text=On the other computer choose Find KeyRaft. Confirm the matching number "
+                + code + ". This window closes in two minutes.", "--ok-label=Stop showing"])
+        try:
+            end = time.monotonic() + 120
+            while time.monotonic() < end and (dialog is None or dialog.poll() is None):
+                if not select.select([server], [], [], 0.25)[0]:
+                    continue
+                conn, remote = server.accept()
+                with conn:
+                    if remote[0].upper() != peer or conn.getsockopt(274, 4, 2)[0] < 3:
+                        continue
+                    conn.settimeout(2)
+                    try:
+                        time.sleep(0.3)
+                        conn.sendall(("KeyRaft " + code).encode("ascii"))
+                        conn.recv(1)  # Wait for remote close before dropping the channel.
+                    except OSError:
+                        continue
+                    if check:
+                        print("Approved peer connected", flush=True)
+                        return
+        finally:
+            if dialog and dialog.poll() is None:
+                dialog.terminate()
+
+
+if __name__ == "__main__":
+    check = sys.argv[1:] == ["--check"]
+    try:
+        show(check)
+    except (OSError, ValueError):
+        if check:
+            raise
+        subprocess.run(["zenity", "--error", "--text=Run Install-KeyRaft first, or use Find paired devices on the other computer."])
+        sys.exit(1)

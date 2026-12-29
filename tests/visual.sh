@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 build/KeyRaft.app/Contents/MacOS/KeyRaft --art
-for prefix in build/{Welcome,Devices,Display,Settings,Controls,Long} docs/images/desk; do
+for prefix in build/{Welcome,Devices,Receiver,Display,Settings,Controls,Long} docs/images/desk; do
   for theme in light dark; do
     test -s "$prefix-$theme.png"
     sips -g pixelWidth "$prefix-$theme.png" | grep -Eq 'pixelWidth: [1-9]'
