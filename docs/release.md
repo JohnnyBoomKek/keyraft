@@ -20,3 +20,29 @@
 ## Evidence and regressions
 
 Use a [desk report](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose) per combination of hardware and software. Link its last known working build, first failing build, reproduction steps, recovery and retest result. Remove names, hardware addresses, serials and any typed content. Update [compatibility](compatibility.md) only for combinations actually tested.
+
+## Build the Mac download
+
+Use Xcode and a rustup toolchain with both Mac targets. On a development machine run the following from the repository root.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./test.sh
+bash mac/package.sh --preview
+```
+
+The preview builds both architectures in a temporary directory, runs the app checks on the native architecture, archives the app, then extracts it and verifies both signatures and architectures. The ZIP in `build/packages` marked `local-only` uses ad hoc signing. Keep it out of releases and leave your installed copy in place to preserve Accessibility access.
+
+For distribution, use a clean checkout of the reviewed commit. Select a **Developer ID Application** signing identity from `security find-identity -v -p codesigning`. Configure a Keychain profile with `xcrun notarytool store-credentials` following [Apple’s notarization guide](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Keep credentials out of scripts, Git and issue reports.
+
+The next command signs the committed sources with hardened runtime and submits the archive to Apple. Replace both placeholders.
+
+```sh
+KEYRAFT_DEVELOPER_ID='<identity fingerprint>' \
+KEYRAFT_NOTARY_PROFILE='<keychain profile name>' \
+bash mac/package.sh --notarize
+```
+
+Record the submission ID. If Apple rejects the archive, inspect its log with `xcrun notarytool log` using that ID and the same profile. On acceptance the script staples the ticket to the app and creates a fresh archive. It validates the extracted ticket and distribution policy before writing the ZIP and SHA-256 file to `build/packages`. Publication remains a separate step.
+
+Download the exact candidate on a clean account, verify the checksum and open the app normally. Check that macOS accepts it with no security overrides. Complete setup and return control, then install the next signed build and verify that saved devices and permissions persist. Record the OS, architecture and result for each test.
