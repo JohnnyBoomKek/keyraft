@@ -63,7 +63,7 @@ import SwiftUI
       _ = add(desk.homeName, #selector(home), key: desk.homeKey)
       for (i, profile) in desk.profiles.enumerated() {
         let entry = add(
-          profile.name + " · " + profile.actionTitle, #selector(selectProfile(_:)),
+          profile.deviceLabel + " · " + profile.actionTitle, #selector(selectProfile(_:)),
           key: profile.digit ?? 0
         )
         entry.tag = i
@@ -420,7 +420,9 @@ MainActor.assumeIsolated {
           d.profiles[0] = original
           d.message = savedMessage
         }
-        let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
+        let host = NSHostingView(
+          rootView: Dashboard(d: d).environment(\.colorScheme, mode).font(
+            long ? .system(size: 20) : .body))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: 824, height: 692)
         host.layoutSubtreeIfNeeded()

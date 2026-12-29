@@ -152,13 +152,13 @@ struct Dashboard: View {
         Button("Connect") { d.start(test: false) }
       } message: {
         Text(
-          "Check the Bluetooth address \(d.p.address) before sharing. Press Control + Shift + Escape to return to this Mac."
+          "Make sure \(d.pairedName ?? d.p.address) is the device you want. Press Control + Shift + Escape to return here."
         )
       }
   }
   var profilePicker: some View {
     Picker("Destination", selection: Binding(get: { d.index }, set: { d.choose($0) })) {
-      ForEach(d.profiles.indices, id: \.self) { i in Text(d.profiles[i].name).tag(i) }
+      ForEach(d.profiles.indices, id: \.self) { i in Text(d.profiles[i].deviceLabel).tag(i) }
     }.labelsHidden().frame(maxWidth: 185).disabled(!d.idle || d.busy)
   }
   func row(_ icon: String, _ title: String, _ detail: String) -> some View {
@@ -168,7 +168,7 @@ struct Dashboard: View {
       ).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 3) {
         Text(title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-        Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(
+        Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
       }
       Spacer(minLength: 4)
@@ -186,13 +186,14 @@ struct Dashboard: View {
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
         }
-        Text(actionTitle).fontWeight(.semibold).foregroundStyle(accent)
+        Text(actionTitle).fontWeight(.semibold).foregroundStyle(accent).fixedSize(
+          horizontal: true, vertical: true)
       }.contentShape(Rectangle())
     }.buttonStyle(.plain)
   }
   @ViewBuilder var desk: some View {
     HStack {
-      Text("Destinations").font(.headline)
+      Text("Your devices").font(.headline)
       Spacer()
       Text("Keyboard & mouse · " + (d.active ? d.p.name : "Here")).font(.callout)
     }
@@ -211,7 +212,8 @@ struct Dashboard: View {
           Divider()
           destination(
             profile.icon,
-            profile.name, profile.detail, profile.digit ?? 0, actionTitle: profile.actionTitle
+            profile.deviceLabel, profile.detail, profile.digit ?? 0,
+            actionTitle: profile.actionTitle
           ) { d.route(i) }
           .disabled(d.busy || !d.idle || d.trial != nil)
         }
@@ -233,13 +235,15 @@ struct Dashboard: View {
         Text(
           d.p.console
             ? "Display only. Keyboard and mouse stay on this Mac."
-            : "Choose a destination to switch, or test the connection first.")
+            : "Choose a device above. You can test it first in Devices.")
       }
     }.font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
     Divider()
     HStack {
-      Image(systemName: d.trusted ? "checkmark.shield" : "lock")
-      Text(d.accessibilityStatus)
+      if !d.p.console {
+        Image(systemName: d.trusted ? "checkmark.shield" : "lock")
+        Text(d.accessibilityStatus)
+      }
       Spacer()
       Button("Edit shortcuts") { d.page = .input }.disabled(!d.idle || d.busy)
     }.font(.caption).foregroundStyle(.secondary)
@@ -432,11 +436,7 @@ struct Dashboard: View {
           }
         }
         if d.p.valid {
-          let peer = d.devices.first {
-            $0["address"]?.lowercased().replacingOccurrences(of: "-", with: ":")
-              == d.p.address.lowercased().replacingOccurrences(of: "-", with: ":")
-          }
-          Label(peer?["name"] ?? d.p.address, systemImage: d.p.icon).font(.callout)
+          Label(d.pairedName ?? d.p.deviceLabel, systemImage: d.p.icon).font(.callout)
         }
         DisclosureGroup("Enter Bluetooth address manually") {
           TextField("Bluetooth address", text: $d.profiles[d.index].address)
@@ -507,20 +507,23 @@ struct Dashboard: View {
   }
   @ViewBuilder var settings: some View {
     HStack {
-      Text("Destination").fontWeight(.medium)
+      Text("Device").fontWeight(.medium)
       Spacer()
       profilePicker
     }
     VStack(alignment: .leading, spacing: 13) {
-      settingsLink(.setup, "Profiles and Bluetooth · " + d.accessibilityStatus)
+      settingsLink(
+        .setup, d.p.console ? "Name and what to switch" : "Bluetooth and permission to share")
       Divider()
       settingsLink(
         .display,
         d.p.usesDisplay
-          ? "Mac input \(d.p.home) → destination input \(d.p.away)"
-          : "Automatic switching is off · Configure monitor inputs")
+          ? (d.p.validMonitor
+            ? "This computer · \(d.p.port(d.p.home))    \(d.p.deviceLabel) · \(d.p.port(d.p.away))"
+            : "Choose the monitor and teach it both inputs")
+          : "Automatic switching is off · Set up a monitor")
       Divider()
-      settingsLink(.input, "Destination shortcuts, pointer speed and scrolling")
+      settingsLink(.input, "Keyboard shortcuts, mouse speed and scrolling")
     }.card()
     LocalSettings(d: d)
     VStack(alignment: .leading, spacing: 12) {
@@ -573,7 +576,7 @@ struct Dashboard: View {
       Divider()
       if DDC.helper == nil && !d.demo {
         Text(
-          "Monitor switching needs a helper called m1ddc. You can still share your keyboard and mouse without it."
+          "Open the monitor guide below to install the display helper. You can still share your keyboard and mouse without it."
         )
       } else {
         HStack {
@@ -731,15 +734,15 @@ struct Dashboard: View {
   }
   @ViewBuilder var input: some View {
     VStack(alignment: .leading, spacing: 14) {
-      row("keyboard", "Global shortcuts", "Choose a different number for each destination.")
+      row("keyboard", "Keyboard shortcuts", "Choose a different number for each device.")
       bindingRow(d.homeName, d.homeKey) { d.homeKey = $0 }
       ForEach(d.profiles.indices, id: \.self) { i in
-        bindingRow(d.profiles[i].name, d.profiles[i].digit ?? 0) { d.profiles[i].digit = $0 }
+        bindingRow(d.profiles[i].deviceLabel, d.profiles[i].digit ?? 0) { d.profiles[i].digit = $0 }
       }
-      bindingRow("Toggle selected device", d.shortcut) { d.shortcut = $0 }
+      bindingRow("Switch to the selected device and back", d.shortcut) { d.shortcut = $0 }
       if !d.shortcutMessage.isEmpty { Text(d.shortcutMessage).foregroundStyle(.red) }
       Divider()
-      row("escape", "Emergency release", "Control + Shift + Escape always stays local.")
+      row("escape", "Stop sharing", "Press Control + Shift + Escape to return here.")
     }.card()
     profilePicker
     if !d.p.console {

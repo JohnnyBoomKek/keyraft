@@ -32,6 +32,10 @@ struct Profile: Codable, Identifiable {
   func port(_ code: String) -> String {
     code.isEmpty ? "Unassigned" : "Input " + code
   }
+  var deviceLabel: String {
+    let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return clean.isEmpty ? "Unnamed device" : clean
+  }
   var icon: String { console ? "gamecontroller" : hid ? "ipad" : "laptopcomputer" }
   var actionTitle: String {
     if console { return validMonitor ? "Switch display" : "Set up display" }
@@ -239,7 +243,7 @@ enum DDC {
   var active: Bool { phase == "active" }
   var idle: Bool { phase == "idle" }
   var badge: String {
-    if active { return "Controlling " + p.name }
+    if active { return "Controlling " + p.deviceLabel }
     if !idle { return "Connecting" }
     if let device = profiles.first(where: { $0.id == displayed && $0.console }) {
       return "Input on Mac · Display on " + device.name
@@ -328,6 +332,12 @@ enum DDC {
     if !trusted { KRBridge.requestAccess() }
   }
 
+  var pairedName: String? {
+    let address = p.address.lowercased().replacingOccurrences(of: "-", with: ":")
+    return devices.first {
+      $0["address"]?.lowercased().replacingOccurrences(of: "-", with: ":") == address
+    }?["name"]
+  }
   func checkRadio() -> Bool {
     if !demo { radio = .current }
     guard radio == .ready else {
@@ -661,7 +671,7 @@ enum DDC {
     }
     pairingUntil = nil
     probing = test
-    engine.destination = String(p.name.prefix(24))
+    engine.destination = String(p.deviceLabel.prefix(24))
     engine.swapModifiers = p.swapModifiers ?? false
     engine.sensitivity = p.speed
     engine.invertScroll = p.invert
