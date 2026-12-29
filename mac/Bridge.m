@@ -9,6 +9,7 @@ extern uint64_t frame(uint8_t, uint16_t, int32_t);
 @interface KRBridge () <IOBluetoothL2CAPChannelDelegate> {
   IOBluetoothL2CAPChannel *channel;
   KRHID *direct, *pairing;
+  NSString *lastSteps;
   NSPanel *panel;
   BOOL ready, stopping, probe;
   double last, started, wheel, horiz, dx, dy;
@@ -154,11 +155,24 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC),
                  dispatch_get_main_queue(), ^{
     if (self->pairing == candidate) {
-      [candidate close];
-      self->pairing = nil;
+      [self cancelPairing];
     }
   });
   return nil;
+}
++ (BOOL)testReports { return [KRHID testReports]; }
+- (NSString *)connectionSteps { return direct.timeline ?: pairing.timeline ?: lastSteps ?: @""; }
+- (BOOL)listenForPeer:(NSString *)address {
+  [self cancelPairing];
+  if ([self preparePairing] || ![pairing listen:[IOBluetoothDevice deviceWithAddressString:address]]) {
+    [self cancelPairing]; return NO;
+  }
+  return YES;
+}
+- (void)cancelPairing {
+  if (pairing) lastSteps = pairing.timeline;
+  [pairing close];
+  pairing = nil;
 }
 - (void)stop {
   [self end:@"Control returned to this Mac."];
@@ -190,6 +204,7 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   }
   [panel orderOut:nil];
   panel = nil;
+  if (direct) lastSteps = direct.timeline;
   [direct close];
   direct = nil;
   [channel closeChannel];
@@ -218,7 +233,9 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
   v.layer.backgroundColor =
       [NSColor colorWithSRGBRed:.055 green:.13 blue:.15 alpha:.96].CGColor;
   NSTextField *label = [NSTextField
-      labelWithString:@"●   KeyRaft sharing      ⌃ ⇧ Esc  to return"];
+      labelWithString:[NSString stringWithFormat:@"●  %@    ⌃ ⇧ Esc to return", _destination ?: @"Sharing"]];
+  label.lineBreakMode = NSLineBreakByTruncatingMiddle;
+  label.maximumNumberOfLines = 1;
   label.textColor = [NSColor colorWithSRGBRed:.57 green:.99 blue:.82 alpha:1];
   label.font = [NSFont boldSystemFontOfSize:14];
   label.frame = NSMakeRect(5, 10, 378, 22);
@@ -280,6 +297,14 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
       return;
     }
     uint16_t code = linux_key(k);
+    if (_swapModifiers) {
+      switch (code) {
+      case 29: code = 125; break;
+      case 125: code = 29; break;
+      case 97: code = 126; break;
+      case 126: code = 97; break;
+      }
+    }
     if (code)
       [self send:frame(1, code,
                        t == kCGEventFlagsChanged
@@ -343,6 +368,8 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
       [self end:@"Bluetooth keyboard and mouse disconnected."];
     return;
   }
+  // Leave room for releases and heartbeats under sustained pointer load.
+  if (!KRShouldQueue(packet, pending)) return;
   if (pending >= 64) {
     [self end:@"Bluetooth interrupted. Check the receiver and reconnect."];
     return;
@@ -372,6 +399,10 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type,
 - (void)l2capChannelData:(IOBluetoothL2CAPChannel *)c
                     data:(void *)p
                   length:(size_t)n {
+  if (!stopping && c == channel && n == 2 && ((uint8_t *)p)[0] == 'V') {
+    [self end:@"These versions don’t match. Update KeyRaft on both computers, then test again."];
+    return;
+  }
   if (stopping || c != channel || n != 2 || memcmp(p, "OK", 2))
     return;
   last = NSProcessInfo.processInfo.systemUptime;

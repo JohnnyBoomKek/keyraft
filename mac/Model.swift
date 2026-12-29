@@ -50,6 +50,9 @@ struct Profile: Codable, Identifiable {
   var serial = ""
   var home = ""
   var away = ""
+  var swapModifiers: Bool?
+  var linkChecked: Date?
+  var monitorChecked: Date?
   var alternateInput: Bool?
   var control: String { alternateInput == true ? "input-alt" : "input" }
   var valid: Bool {
@@ -110,6 +113,7 @@ enum DDC {
   static func switchTo(
     _ p: Profile, home: Bool, explicit: Bool = false, knownInputs: Set<Int> = [],
     execute: ([String]) throws -> String = run,
+    beforeWrite: () -> Void = {},
     settle: () -> Void = { Thread.sleep(forTimeInterval: 2) }
   ) throws -> String {
     guard p.validMonitor else { throw Failure("Check the serial and input numbers.") }
@@ -124,6 +128,7 @@ enum DDC {
       guard let code = Int(current), code == Int(p.home) || knownInputs.contains(code) else {
         throw Failure("The current input is not configured. No switch attempted.")
       }
+      beforeWrite()
       attempted = true
       if !p.console && (p.keepDisplayAwake ?? true) {
         displayActivity = ProcessInfo.processInfo.beginActivity(
@@ -164,6 +169,16 @@ enum DDC {
   @Published var page: Page = .desk
   @Published var profiles: [Profile] {
     didSet {
+      for i in profiles.indices {
+        guard let old = oldValue.first(where: { $0.id == profiles[i].id }) else { continue }
+        let next = profiles[i]
+        if old.address != next.address || old.hid != next.hid { profiles[i].linkChecked = nil }
+        if old.serial != next.serial || old.control != next.control || old.home != next.home
+          || old.away != next.away
+        {
+          profiles[i].monitorChecked = nil
+        }
+      }
       if !demo, let data = try? JSONEncoder().encode(profiles) {
         UserDefaults.standard.set(data, forKey: "profiles")
       }
@@ -179,6 +194,21 @@ enum DDC {
   @Published var detectedInput: String?
   @Published var learningOther = false
   @Published var radio: RadioStatus = .permission
+  @Published var pairingUntil: Date?
+  @Published var practice = false
+  @Published var practiced = false
+  @Published var waitingForHome = false
+  @Published var verifiedHome = 0
+  @Published var recovery: Profile?
+  @Published var trial: Profile?
+  @Published var trialReturning: Profile?
+  @Published var askTrial = false
+  @Published var trialConfirm = false
+  @Published var seconds = 0
+  @Published var lastPicture = ""
+  var trialTimer: Timer?
+  var trialSawAway = false
+  var probing = false
   @Published var firstRun = false
   @Published var devices = [[String: String]]()
   @Published private(set) var trusted = false
@@ -243,6 +273,15 @@ enum DDC {
       homeKey = 1
       return
     }
+    if let data = UserDefaults.standard.data(forKey: "restoreDisplay"),
+      let saved = try? JSONDecoder().decode(Profile.self, from: data), saved.validMonitor
+    {
+      recovery = saved
+      displayMessage =
+        "A previous switch was interrupted. Use the monitor buttons for input " + saved.home
+        + " or choose Restore picture."
+    }
+    verifiedHome = UserDefaults.standard.integer(forKey: "verifiedHome")
     engine.changed = { [weak self] phase, text in self?.transition(phase, text) }
     engine.shortcut = { [weak self] digit in self?.pressed(digit) }
     index = min(max(0, UserDefaults.standard.integer(forKey: "selected")), profiles.count - 1)
@@ -317,6 +356,20 @@ enum DDC {
   }
   func pressed(_ key: Int) {
     guard key > 0 else { return }
+    if practice || trial != nil || trialReturning != nil || waitingForHome || trialConfirm
+      || askTrial
+    {
+      if key == homeKey {
+        if trial != nil { finishTrial() }
+        if waitingForHome {
+          verifiedHome = homeKey
+          waitingForHome = false
+          if !demo { UserDefaults.standard.set(homeKey, forKey: "verifiedHome") }
+          shortcutMessage = "Return shortcut worked. You can switch now."
+        }
+      }
+      return
+    }
     if key == homeKey {
       returnHome()
     } else if key == shortcut {
@@ -326,17 +379,36 @@ enum DDC {
     }
   }
   func returnHome() {
+    guard !practice else { return }
     if !idle {
       toggle()
       return
     }
-    guard let target = displayProfile else { return }
+    if trial != nil {
+      finishTrial()
+      return
+    }
+    guard let target = recovery ?? displayProfile else { return }
     switchDisplay(target, home: true, explicit: true)
   }
   func route(_ i: Int) {
-    guard profiles.indices.contains(i) else { return }
+    guard !firstRun, !practice, trial == nil, trialReturning == nil, !busy || !idle,
+      profiles.indices.contains(i)
+    else { return }
     let target = profiles[i]
+    if target.usesDisplay, let saved = recovery, saved.serial != target.serial {
+      displayMessage = "Return to the original monitor before switching another one."
+      return
+    }
     if target.console {
+      if !demo && activeDigit(homeKey) != 0 && verifiedHome != homeKey && target.validMonitor {
+        if !idle { toggle() }
+        waitingForHome = true
+        page = .input
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first(where: { $0.title == "KeyRaft" })?.makeKeyAndOrderFront(nil)
+        return
+      }
       if !target.validMonitor && idle && !busy {
         choose(i)
         page = .display
@@ -379,7 +451,7 @@ enum DDC {
     let source = displayProfile ?? p
     let device: Profile
     switch kind {
-    case .linux: device = Profile(name: "Linux computer")
+    case .linux: device = Profile(name: "Second computer")
     case .bluetooth: device = Profile(name: "Tablet", hid: true)
     case .video:
       device = Profile(
@@ -398,12 +470,22 @@ enum DDC {
   }
   func choose(_ i: Int) {
     guard idle && !busy && profiles.indices.contains(i) else { return }
+    if i != index {
+      engine.cancelPairing()
+      pairingUntil = nil
+    }
     index = i
     detectedInput = nil
     message = ""
     displayMessage = ""
   }
   func transition(_ state: String, _ text: String) {
+    if state == "idle" && probing {
+      probing = false
+      if text.hasPrefix("Receiver ready") || text.hasPrefix("Bluetooth connected.") {
+        profiles[index].linkChecked = Date()
+      }
+    }
     phase = state
     message = text
     if active && p.monitor {
@@ -424,6 +506,8 @@ enum DDC {
         $0.usesDisplay && $0.validMonitor && $0.serial == profile.serial && $0.home == profile.home
           && $0.control == profile.control
       }.compactMap { Int($0.away) })
+    let testing = trial != nil
+    let wasAway = trialSawAway
     displayMessage = home ? "Restoring Mac input…" : "Checking monitor input…"
     busy = true
     displayTask += 1
@@ -436,17 +520,41 @@ enum DDC {
         try? wake.run()
       }
       let result = Result {
-        try DDC.switchTo(profile, home: home, explicit: explicit, knownInputs: known)
+        try DDC.switchTo(
+          profile, home: home, explicit: explicit, knownInputs: testing ? [] : known,
+          beforeWrite: {
+            DispatchQueue.main.sync { self.saveRecovery(profile) }
+          })
       }
       DispatchQueue.main.async {
         guard task == self.displayTask else { return }
         self.busy = false
         switch result {
         case .success(let s):
+          if home { self.saveRecovery(nil) }
+          self.lastPicture =
+            s.hasPrefix("Display confirmed") ? profile.port(home ? profile.home : profile.away) : ""
+          if !home && self.trial != nil { self.trialSawAway = true }
+          if home && self.trialReturning != nil {
+            self.trialConfirm = wasAway
+            self.trialReturning = nil
+          }
           self.displayed = home ? nil : profile.id
           self.displayMessage = s
         case .failure(let e):
-          self.displayMessage = e.localizedDescription + " Use the monitor controls if needed."
+          self.lastPicture = ""
+          self.displayMessage =
+            e.localizedDescription + " Use the monitor buttons to choose input " + profile.home
+            + "."
+          if home { self.trialReturning = nil }
+          if self.trial != nil {
+            if self.recovery != nil {
+              self.finishTrial()
+            } else {
+              self.trialTimer?.invalidate()
+              self.trial = nil
+            }
+          }
           if !home && self.active {
             self.engine.stop()
             self.message = e.localizedDescription
@@ -502,6 +610,7 @@ enum DDC {
     }
   }
   func toggle() {
+    guard !firstRun, !practice, trial == nil, trialReturning == nil else { return }
     if !idle {
       generation += 1
       engine.stop()
@@ -535,7 +644,12 @@ enum DDC {
     start(test: false)
   }
   func start(test: Bool) {
+    guard trial == nil, trialReturning == nil, !practice else { return }
     guard idle && !busy && !p.console && p.valid && checkRadio() else { return }
+    if !test && p.monitor, let saved = recovery, saved.serial != p.serial {
+      displayMessage = "Return to the original monitor first."
+      return
+    }
     if !test && p.monitor && !p.validMonitor {
       page = .display
       displayMessage = "Choose a monitor and save both inputs first."
@@ -545,6 +659,10 @@ enum DDC {
       message = "Bluetooth is resetting. Try again in three seconds."
       return
     }
+    pairingUntil = nil
+    probing = test
+    engine.destination = String(p.name.prefix(24))
+    engine.swapModifiers = p.swapModifiers ?? false
     engine.sensitivity = p.speed
     engine.invertScroll = p.invert
     phase = "connecting"

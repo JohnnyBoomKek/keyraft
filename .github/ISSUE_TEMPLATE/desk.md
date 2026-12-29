@@ -11,3 +11,7 @@ Please omit Bluetooth addresses, serial numbers, usernames and keystrokes.
 - Last successful step and first failure
 - Did Control + Shift + Escape restore input?
 - Optional monitor model, firmware, cable path, input codes and return result
+- Last known working version and first failing version
+- Steps to reproduce and whether the failure repeats after relaunch
+- Attempts, failures and manual recoveries, including what restored control
+- Optional retest version and outcome

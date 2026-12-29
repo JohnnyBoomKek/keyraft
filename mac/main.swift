@@ -52,6 +52,7 @@ import SwiftUI
   }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
+    menu.autoenablesItems = false
     func add(_ name: String, _ selector: Selector, key: Int = 0) -> NSMenuItem {
       let title = desk.activeDigit(key) > 0 ? name + "    " + desk.keyLabel(key) : name
       let entry = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
@@ -61,15 +62,18 @@ import SwiftUI
     if !desk.firstRun {
       _ = add(desk.homeName, #selector(home), key: desk.homeKey)
       for (i, profile) in desk.profiles.enumerated() {
-        add(
+        let entry = add(
           profile.name + " · " + profile.actionTitle, #selector(selectProfile(_:)),
           key: profile.digit ?? 0
-        ).tag = i
+        )
+        entry.tag = i
+        entry.state = (desk.active && desk.index == i) || desk.displayed == profile.id ? .on : .off
+        entry.isEnabled = desk.idle && !desk.busy && !desk.practice && desk.trial == nil
       }
       menu.addItem(.separator())
     }
     _ = add("Open KeyRaft", #selector(show))
-    _ = add("Settings…", #selector(settings))
+    add("Settings…", #selector(settings)).isEnabled = !desk.firstRun && desk.idle && !desk.busy
     _ = add("Quit KeyRaft", #selector(quit))
   }
   @objc func home() { desk.returnHome() }
@@ -113,7 +117,7 @@ import SwiftUI
     window.makeKeyAndOrderFront(nil)
   }
   @objc func settings() {
-    if desk.idle && !desk.busy { desk.page = .settings }
+    if !desk.firstRun && desk.trial == nil && desk.idle && !desk.busy { desk.page = .settings }
     show()
   }
   @objc func quit() {
@@ -122,6 +126,7 @@ import SwiftUI
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     desk.engine.stop()
+    if desk.trial != nil { desk.finishTrial() }
     if desk.pendingRestore {
       DDC.queue.async {
         DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
@@ -158,6 +163,8 @@ MainActor.assumeIsolated {
     }
   }
   if CommandLine.arguments.contains("--unit") {
+    precondition(KRBridge.testReports())
+    print("Direct input report boundaries passed")
     let permissions = Desk(demo: true)
     var allowed = false
     var updates: [Bool] = []
@@ -190,6 +197,30 @@ MainActor.assumeIsolated {
     tablet.mode = .input
     precondition(
       !tablet.console && !tablet.monitor && tablet.hid && tablet.displayStatus.contains("off"))
+    let exercise = Desk(demo: true)
+    let device = exercise.p
+    exercise.moveDevice(1)
+    precondition(
+      exercise.p.id == device.id && exercise.index == 1 && exercise.p.digit == device.digit)
+    precondition(
+      !exercise.diagnostics.contains(device.address) && !exercise.diagnostics.contains(device.name))
+    exercise.profiles[1].linkChecked = Date()
+    exercise.profiles[1].address = ""
+    precondition(exercise.p.linkChecked == nil)
+    exercise.profiles[1].monitorChecked = Date()
+    exercise.profiles[1].away = "18"
+    precondition(exercise.p.monitorChecked == nil)
+    exercise.saveRecovery(device)
+    precondition(exercise.recovery?.home == device.home)
+    exercise.saveRecovery(nil)
+    exercise.waitingForHome = true
+    exercise.pressed(1)
+    precondition(exercise.verifiedHome == 1 && !exercise.waitingForHome && !exercise.busy)
+    exercise.forget()
+    exercise.forget()
+    precondition(exercise.firstRun && exercise.p.address.isEmpty)
+    exercise.addDevice(.bluetooth)
+    precondition(exercise.profiles.count == 1 && exercise.p.hid && !exercise.firstRun)
     let setup = Desk(demo: true)
     setup.addDevice(.bluetooth)
     precondition(setup.p.hid && setup.p.mode == .input && !setup.p.usesDisplay)
@@ -234,6 +265,18 @@ MainActor.assumeIsolated {
     precondition(!Profile(address: "invalid").valid)
     precondition(!Profile(serial: "x", home: "15", away: "15").validMonitor)
     precondition(!Profile(serial: "x", away: "0").validMonitor)
+    let historical = """
+      {"id":"11111111-1111-1111-1111-111111111111","name":"Test","address":"","hid":false,"speed":1,"invert":false,"monitor":false,"serial":"","home":"","away":"","futureField":23}
+      """
+    let prior = try! JSONDecoder().decode(Profile.self, from: Data(historical.utf8))
+    precondition(prior.swapModifiers == nil && prior.linkChecked == nil)
+    struct OldReader: Decodable {
+      var name: String
+      var speed: Double
+      var hid: Bool
+    }
+    let old = try! JSONDecoder().decode(OldReader.self, from: JSONEncoder().encode(prior))
+    precondition(old.name == "Test" && old.speed == 1 && !old.hid)
     var legacy = try! JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(target))
     precondition(legacy.attempts == 3 && legacy.keepDisplayAwake == nil)
     legacy.returnAttempts = 0
@@ -328,6 +371,28 @@ MainActor.assumeIsolated {
     _ = try! DDC.switchTo(alt, home: false, execute: alternate, settle: {})
     _ = try! DDC.switchTo(alt, home: true, execute: alternate, settle: {})
     precondition(writes == ["17", "15"])
+    // A release can arrive before the outgoing command finishes settling.
+    let returned = DispatchSemaphore(value: 0)
+    DDC.queue.async {
+      _ = try! DDC.switchTo(
+        target, home: false, execute: fake,
+        settle: {
+          DDC.queue.async {
+            _ = try! DDC.switchTo(target, home: true, execute: fake, settle: {})
+            returned.signal()
+          }
+        })
+    }
+    precondition(returned.wait(timeout: .now() + 3) == .success)
+    precondition(input == "15")
+    writes = []
+    for _ in 1...100 {
+      try! change(false)
+      try! change(true)
+      precondition(input == "15")
+    }
+    precondition(writes.count == 200)
+    print("100 simulated display round trips, 0 failures")
     print("Profile, console routing, monitor round-trip and recovery checks passed")
     exit(0)
   }
@@ -336,16 +401,25 @@ MainActor.assumeIsolated {
     d.screens = [ScreenChoice(name: "Desk monitor", id: "demo")]
     // AppKit-backed controls and scroll views need a native hosting view.
     for mode in [ColorScheme.light, .dark] {
-      let pages: [Page] = [.desk, .settings, .display, .setup, .input, .desk]
+      let pages: [Page] = [.desk, .settings, .display, .setup, .input, .desk, .desk]
       for (index, page) in pages.enumerated() {
         d.firstRun = index == pages.count - 1
         d.page = page
+        let long = index == pages.count - 2
         let original = d.profiles[0]
+        let savedMessage = d.message
+        if long {
+          d.profiles[0].name = String(repeating: "Büro am großen Fenster ", count: 4)
+          d.message = "Bluetooth is off. Turn it on in Settings."
+        }
         if page == .setup {
           d.profiles[0] = Profile(name: "Tablet", hid: true)
           d.message = ""
         }
-        defer { d.profiles[0] = original }
+        defer {
+          d.profiles[0] = original
+          d.message = savedMessage
+        }
         let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
         host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: 824, height: 692)
@@ -353,8 +427,10 @@ MainActor.assumeIsolated {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         let prefix =
-          d.firstRun
-          ? "build/Welcome" : page == .desk ? "docs/images/desk" : "build/" + page.rawValue
+          long
+          ? "build/Long"
+          : d.firstRun
+            ? "build/Welcome" : page == .desk ? "docs/images/desk" : "build/" + page.rawValue
         let path = "\(prefix)-\(mode == .dark ? "dark":"light").png"
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
       }

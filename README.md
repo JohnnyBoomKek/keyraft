@@ -2,7 +2,7 @@
 
 **Switch computers and consoles from one desk.** Choose a destination to send your keyboard and mouse to a nearby computer over Bluetooth, switch a monitor input, or do both. Each computer runs its own desktop, so there’s no video stream or Wi-Fi connection to set up.
 
-**Source preview** · Share input from a Mac to a Linux computer, or switch a compatible monitor from a Mac with Apple silicon. Installation currently requires developer tools.
+**Open-source preview** · [Will it work at my desk?](docs/check.md) Installation currently requires developer tools.
 
 [Get started](docs/setup.md) · [Check compatibility](docs/compatibility.md) · [Share a monitor](docs/displays.md) · [How it works](docs/design.md)
 
@@ -34,7 +34,7 @@ To try a phone or tablet without installing a receiver, choose **Try a tablet or
 
 This is a source preview. Follow the [build and pairing guide](docs/setup.md) to install the app and receiver. Start with automatic display switching off.
 
-1. In **Devices**, select the paired receiver. On **My desk**, choose **Test connection**. Your input stays local during the test.
+1. In **Devices**, select the paired receiver. Choose **Test connection**, then **Practice here**. Your input stays local during the test.
 2. Open a blank document on the receiver. Click **Share input** on the sender and wait for the sharing banner.
 3. Move the pointer and type a few words. Press **Control + Shift + Escape** to return control to the sender.
 4. In **Controls**, assign different numbers to **This Mac** and each destination. You can also assign a single shortcut to toggle the selected computer.

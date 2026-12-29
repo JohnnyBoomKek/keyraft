@@ -11,6 +11,8 @@ Keep both computers awake and leave automatic display switching off. If you shar
 3. Choose **Find paired devices** or **Refresh**, then select the tablet under **Choose paired device**. Click **Test connection**. The test checks for a secure Bluetooth connection and both input channels without typing, moving the pointer or switching video.
 4. If the connection opens, choose **Done**. Try **Share input** with an empty note on the tablet. Verify a key press and pointer motion. Press **Control + Shift + Escape** to return.
 
+If your paired device initiates connections, choose **Wait for this device to connect** and connect from the other device within two minutes. Use **Cancel pairing** to stop waiting. Open **Connection details** to inspect the steps.
+
 Some devices pair with a Mac without accepting it as a keyboard. If the connection fails, check that the tablet is awake and supports Bluetooth keyboards. The Linux receiver uses a different connection and can still work on a computer that rejects this test.
 
 ## Pair the computers
@@ -76,10 +78,10 @@ On first launch choose **Control a second computer**. For a console, go straight
 
 Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyRaft active, **Command + comma** opens the same page. Choose the destination at the top. Profile changes save automatically.
 
-1. Open **Devices** and select **Linux with KeyRaft**. Choose **Allow Bluetooth** if prompted. Click **Find paired devices**, then choose the computer you want to control. You can also type the **Linux controller address**.
-2. From **My desk**, click **Test connection**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
+1. Open **Devices** and select **KeyRaft app**. Choose **Allow Bluetooth** if prompted. Click **Find paired devices**, then choose the computer you want to control. You can also type the **Linux controller address**.
+2. In **Devices**, click **Test connection**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.
-4. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
+4. Choose **Practice here** and try Control + Shift + Escape locally. Leave a blank text editor open on Linux. Choose **Share input**. Confirm the banner before typing. Check pointer motion, a click, scrolling and a short word.
 5. Press **Control + Shift + Escape**. Confirm you can use the Mac again. In **Controls**, assign separate Control + Shift + numbers for **This Mac** and each destination. Shortcuts default to off. Keep **Toggle selected device** off unless you want an additional shortcut. See [display-only profiles](displays.md#add-a-console-or-another-video-source) for consoles.
 
 ## Keep Accessibility access across Mac builds
@@ -129,3 +131,23 @@ To opt into link teardown, set `KEYRAFT_OPTIONS=--disconnect-on-exit` and restar
 | Mac appears stuck | Press Control + Shift + Escape, or stop the receiver from Linux. For a monitor on the wrong input use its physical selector. |
 
 For a full uninstall, disable the user service, remove the installed receiver and unit, quit the menu bar app and remove KeyRaft from Applications and Accessibility. Unpair the computers if you no longer need their Bluetooth relationship.
+
+## Graphical receiver preview
+
+On an x86-64 Omarchy desktop with BlueZ, Zenity, systemd and writable uinput, extract the receiver archive and run **Install-KeyRaft** from your file manager. Choose the paired computer you recognize and confirm its address. Cancel if the address is unfamiliar. This installs for your account and enables login startup. If the file manager only opens text, use the manual installation above. The installer has been tested with simulated dialogs. A clean desktop walkthrough is pending. Developers can build the archive and SHA-256 file with `linux/package.sh` on Linux.
+
+## Roll back or remove access
+
+Stop sharing first. On Linux stop the service with `systemctl --user stop keyraft.service`. After a graphical upgrade, restore the previous receiver and configuration with the following commands if both backup files are present.
+
+```sh
+cd ~/.config/keyraft
+test -f previous-receiver && test -f previous.env &&
+  install -m755 previous-receiver ~/.local/bin/keyraft &&
+  install -m600 previous.env receiver.env &&
+  systemctl --user restart keyraft.service
+```
+
+For removal, disable the service as described above, delete the user service file and receiver, and remove the KeyRaft configuration and its backups. Run `systemctl --user daemon-reload`. Undo only uinput permissions granted specifically for KeyRaft. Keep any shared desktop input policy.
+
+On the Mac, quit KeyRaft and replace the app with a trusted previous copy signed by the same developer. To remove access instead, turn off **Open KeyRaft at login**, forget each device, quit the app and remove its entries under **System Settings → Privacy & Security → Accessibility** and **Bluetooth**. Forget the pairing on both computers if no other app needs it.

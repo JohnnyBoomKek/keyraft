@@ -55,10 +55,48 @@ static NSDictionary *record(void) {
   uint8_t modifiers, buttons, keys[6];
   BOOL live, sentInput, disconnected;
   unsigned outstanding;
+  IOBluetoothUserNotification *controlNotice, *inputNotice;
+  NSString *expected;
+  NSMutableArray<NSString *> *steps;
+  double epoch;
+}
+- (void)trace:(NSString *)event {
+  double now = NSProcessInfo.processInfo.systemUptime;
+  if (!steps) { steps = [NSMutableArray array]; epoch = now; }
+  if (steps.count < 20) [steps addObject:[NSString stringWithFormat:@"%.0f ms %@", (now-epoch)*1000,event]];
+}
+- (NSString *)timeline { return [steps componentsJoinedByString:@" · "] ?: @""; }
+- (void)unlisten {
+  [controlNotice unregister]; controlNotice = nil;
+  [inputNotice unregister]; inputNotice = nil;
+}
+- (BOOL)listen:(IOBluetoothDevice *)peer {
+  if (!peer.isPaired || !peer.addressString.length || ![self publish]) return NO;
+  expected = peer.addressString;
+  controlNotice = [IOBluetoothL2CAPChannel registerForChannelOpenNotifications:self selector:@selector(incoming:channel:) withPSM:17 direction:kIOBluetoothUserNotificationChannelDirectionIncoming];
+  inputNotice = [IOBluetoothL2CAPChannel registerForChannelOpenNotifications:self selector:@selector(incoming:channel:) withPSM:19 direction:kIOBluetoothUserNotificationChannelDirectionIncoming];
+  if (!controlNotice || !inputNotice) { [self unlisten]; return NO; }
+  [self trace:@"Waiting for paired device"];
+  return YES;
+}
+- (BOOL)matches:(IOBluetoothDevice *)peer {
+  return peer.isPaired && [expected isEqualToString:peer.addressString] && peer.getEncryptionMode != 0;
+}
+- (void)incoming:(IOBluetoothUserNotification *)notice channel:(IOBluetoothL2CAPChannel *)c {
+  // Ignore unrelated channels entirely. They may belong to a physical input device.
+  if (!notice || (notice != controlNotice && notice != inputNotice) || !c.isIncoming ||
+      disconnected || ![self matches:c.device]) return;
+  if (c.PSM == 17 && !control && ![c setDelegate:self]) {
+    control = c; [self trace:@"Control received"];
+  } else if (c.PSM == 19 && !interrupt && ![c setDelegate:self]) {
+    interrupt = c; [self trace:@"Input received"];
+  }
+  if (control && interrupt) { live = YES; [self unlisten]; }
 }
 - (BOOL)publish {
   if (service)
     return YES;
+  [self trace:@"Offering keyboard service"];
   service = [IOBluetoothSDPServiceRecord
       publishedServiceRecordWithDictionary:record()];
   BluetoothL2CAPPSM psm = 0;
@@ -67,6 +105,7 @@ static NSDictionary *record(void) {
     [self close];
     return NO;
   }
+  [self trace:@"Service published"];
   return YES;
 }
 - (BOOL)open:(IOBluetoothDevice *)peer {
@@ -74,14 +113,24 @@ static NSDictionary *record(void) {
     _failure = @"Pair the device in Bluetooth settings first.";
     return NO;
   }
-  if (![self publish])
-    return NO;
+  if (expected && ![expected isEqualToString:peer.addressString]) {
+    _failure = @"The selected device changed. Start pairing again."; return NO;
+  }
+  expected = peer.addressString;
+  [self unlisten];
+  if (self.connected) return YES;
+  if (control || interrupt || disconnected) {
+    _failure = @"Only part of the connection opened. Please reconnect the device."; return NO;
+  }
+  if (![self publish]) return NO;
+  [self trace:@"Opening control"];
   IOBluetoothL2CAPChannel *a = nil, *b = nil;
   if ([peer openL2CAPChannelSync:&a withPSM:17 delegate:self] || !a) {
     _failure = @"Paired, but the keyboard connection failed. Wake the device and check its Bluetooth settings.";
     return NO;
   }
   control = a;
+  [self trace:@"Control opened"];
   if ([peer requestAuthentication] || ![peer getEncryptionMode]) {
     _failure = @"Bluetooth could not secure the connection. Check pairing on both devices.";
     return NO;
@@ -91,14 +140,16 @@ static NSDictionary *record(void) {
     return NO;
   }
   interrupt = b;
+  [self trace:@"Input opened"];
   live = YES;
   return self.connected;
 }
 - (BOOL)connected {
-  return live && !disconnected && control && interrupt && interrupt.device.isConnected &&
-         [interrupt.device getEncryptionMode] != 0;
+  return live && !disconnected && control && interrupt && control.device.isConnected && interrupt.device.isConnected &&
+         [self matches:control.device] && [self matches:interrupt.device];
 }
 - (void)close {
+  [self unlisten];
   if (sentInput && self.connected) {
     uint8_t up[10] = {0xa1, 1}, release[6] = {0xa1, 2};
     [interrupt writeSync:up length:10];
@@ -107,10 +158,12 @@ static NSDictionary *record(void) {
   live = NO;
   [interrupt closeChannel];
   [control closeChannel];
+  control = nil; interrupt = nil;
   [service removeServiceRecord];
   service = nil;
 }
 - (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)c {
+  [self trace:@"Disconnected"];
   disconnected = YES;
   live = NO;
 }
@@ -137,18 +190,17 @@ static NSDictionary *record(void) {
     live = NO;
 }
 static uint8_t delta(int value) { return (uint8_t)MAX(-127, MIN(127, value)); }
-- (BOOL)send:(uint64_t)word {
-  if (!live || outstanding >= 64)
-    return NO;
+- (int)encode:(uint64_t)word into:(uint8_t *)report {
+  memset(report, 0, 10);
+  report[0] = 0xa1; report[1] = 2; report[2] = buttons;
   uint8_t kind = word & 255;
   uint16_t code = word >> 16;
   int32_t value = word >> 32;
-  uint8_t report[10] = {0xa1, 2, buttons};
+
   int len = 6;
   if (kind == 1 && code < 256) {
     uint8_t key = usage(code);
-    if (!key)
-      return YES;
+    if (!key) return 0;
     if (key >= 224) {
       uint8_t bit = 1 << (key - 224);
       if (value)
@@ -182,8 +234,41 @@ static uint8_t delta(int value) { return (uint8_t)MAX(-127, MIN(127, value)); }
     report[4] = delta(value);
   } else if (kind == 2 && code == 8)
     report[5] = delta(value);
-  else
-    return YES;
+  else return 0;
+  return len;
+}
++ (BOOL)testReports {
+  extern uint64_t frame(uint8_t,uint16_t,int32_t);
+  // Saturate the pointer allowance. A release must still be admitted.
+  unsigned depth = 0;
+  for (int i=0; i<100000; i++)
+    if (KRShouldQueue(frame(3,1,-1),depth)) depth++;
+  if (depth!=48 || !KRShouldQueue(frame(1,42,0),depth) ||
+      !KRShouldQueue(frame(1,272,0),depth) || !KRShouldQueue(frame(0,0,0),depth)) return NO;
+  KRHID *encoder = [KRHID new];
+  uint8_t r[10];
+  for (int i=0;i<5;i++) {
+    if ([encoder encode:frame(1,272+i,1) into:r]!=6 || r[2]!=(1<<(i+1))-1) return NO;
+  }
+  for (int i=0;i<5;i++) [encoder encode:frame(1,272+i,0) into:r];
+  if (r[2]) return NO;
+  for (int i=-32768;i<=32767;i++) {
+    if ([encoder encode:frame(3,i,-i) into:r]!=6 || (int8_t)r[3]!=MAX(-127,MIN(127,i)) ||
+        (int8_t)r[4]!=MAX(-127,MIN(127,-i))) return NO;
+    if ([encoder encode:frame(2,8,i) into:r]!=6 || (int8_t)r[5]!=MAX(-127,MIN(127,i))) return NO;
+  }
+  [encoder encode:frame(1,42,1) into:r];
+  if ([encoder encode:frame(1,30,1) into:r]!=10 || r[1]!=1 || r[2]!=2 || r[4]!=4) return NO;
+  [encoder encode:frame(1,42,0) into:r];
+  [encoder encode:frame(1,30,0) into:r];
+  return !r[2] && !r[4];
+}
+- (BOOL)send:(uint64_t)word {
+  if (!live || outstanding >= 64) return NO;
+  if (!KRShouldQueue(word, outstanding)) return YES;
+  uint8_t report[10];
+  int len = [self encode:word into:report];
+  if (!len) return YES;
   sentInput = YES;
   void *buf = malloc(len);
   memcpy(buf, report, len);

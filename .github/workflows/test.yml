@@ -15,3 +15,25 @@ jobs:
       - run: rustup update stable && rustup default stable
       - run: rustup component add rustfmt clippy
       - run: ./test.sh
+      - if: runner.os == 'macOS'
+        run: bash tests/visual.sh
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: theme-review
+          path: |
+            build/*-dark.png
+            build/*-light.png
+            docs/images/desk-*.png
+      - if: runner.os == 'Linux'
+        run: |
+          bash tests/installer.sh
+          python3 -m venv build-hid
+          build-hid/bin/pip install hid-tools==0.12
+          build-hid/bin/python tests/descriptor.py
+          linux/package.sh
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: receiver-preview
+          path: linux/target/KeyRaft-*.tar.gz*

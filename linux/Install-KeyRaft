@@ -1,0 +1,42 @@
+#!/bin/bash
+# User-local installer for a systemd desktop with Zenity and BlueZ.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+show_error() { zenity --error --no-markup --title=KeyRaft --text="$1"; exit 1; }
+trap 'show_error "Setup stopped. Check that Bluetooth and your desktop session are running. You can rerun setup to retry."' ERR
+if [[ $(id -u) == 0 ]]; then show_error "Run as your normal desktop user."; fi
+if ! result=$(./keyraft --check 2>&1); then show_error "$result"; fi
+if systemctl --user is-active --quiet keyraft.service; then
+  zenity --question --title=KeyRaft --text="Replace your running receiver? Any active sharing will stop." || exit 0
+fi
+while true; do
+  rows=()
+  while read -r type address name; do
+    [[ $type == Device && $address =~ ^([a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}$ ]] || continue
+    rows+=("$address" "${name:-Paired device}")
+  done < <(timeout 5s bluetoothctl devices Paired)
+  if (( ${#rows[@]} )); then
+    peer=$(zenity --list --title=KeyRaft --width=560 --height=360 --text="Which paired computer should control this one?" --column=Address --column=Computer --print-column=1 -- "${rows[@]}") || exit 0
+    [[ $peer =~ ^([a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}$ ]] || exit 0
+    break
+  fi
+  zenity --question --title=KeyRaft --text="Pair the computers in Bluetooth settings. Compare the numbers on both screens, then try again." --ok-label="Try again" || exit 0
+done
+zenity --question --title=KeyRaft --text="Allow $peer to control this keyboard and pointer? Only continue if you recognize the computer. KeyRaft will start at login." --ok-label="Allow and install" || exit 0
+bin="$HOME/.local/bin"
+units="$HOME/.config/systemd/user"
+config="$HOME/.config/keyraft"
+mkdir -p "$bin" "$units" "$config"
+if [[ -f "$bin/keyraft" ]]; then cp -p "$bin/keyraft" "$config/previous-receiver"; fi
+if [[ -f "$config/receiver.env" ]]; then cp -p "$config/receiver.env" "$config/previous.env"; fi
+install -m755 keyraft "$bin/keyraft.new"
+mv -f "$bin/keyraft.new" "$bin/keyraft"
+install -m644 keyraft.service "$units/keyraft.service"
+printf 'KEYRAFT_MAC=%s\nKEYRAFT_OPTIONS=\n' "$peer" > "$config/receiver.env"
+systemctl --user daemon-reload
+systemctl --user enable keyraft.service
+systemctl --user restart keyraft.service
+sleep 1
+systemctl --user is-active --quiet keyraft.service
+zenity --info --title=KeyRaft --text="Ready. Choose this computer in KeyRaft on the other screen and click Test connection."

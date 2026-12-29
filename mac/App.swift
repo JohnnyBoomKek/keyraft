@@ -44,11 +44,11 @@ struct Dashboard: View {
               in: RoundedRectangle(cornerRadius: 10)
             ).contentShape(Rectangle())
           }.buttonStyle(.plain).disabled(
-            !d.idle || d.busy || (d.firstRun && item != .desk && item != .setup))
+            !d.idle || d.busy || d.trial != nil || (d.firstRun && item != .desk && item != .setup))
         }
         Spacer()
         VStack(alignment: .leading, spacing: 9) {
-          Text("BACK TO MAC").font(.system(size: 10, weight: .bold, design: .monospaced))
+          Text("RETURN HERE").font(.system(size: 10, weight: .bold, design: .monospaced))
             .foregroundStyle(.white.opacity(0.6))
           HStack {
             ForEach(
@@ -78,7 +78,23 @@ struct Dashboard: View {
           }.padding(.vertical, 6).padding(.horizontal, 11).background(
             accent.opacity(0.1), in: Capsule())
         }
-        if d.firstRun && (d.page == .desk || d.page == .setup) {
+        if d.trial != nil {
+          HStack {
+            Text("Returning in " + String(d.seconds) + " seconds").monospacedDigit()
+            Button("Return now") { d.finishTrial() }
+          }.card()
+        } else if let saved = d.recovery, d.idle, !d.busy {
+          HStack {
+            Text("To get back, use the monitor buttons for input " + saved.home + ".")
+            Button("Restore picture") { d.returnHome() }
+            Button("Already back") {
+              d.saveRecovery(nil)
+              d.displayed = nil
+              d.lastPicture = ""
+            }
+          }.card()
+        }
+        if d.firstRun {
           welcome
         } else if d.page == .desk {
           desk
@@ -93,12 +109,26 @@ struct Dashboard: View {
               case .desk: EmptyView()
               }
             }.padding(1).padding(.bottom, 14)
-          }.id(d.page).disabled(!d.idle || d.busy)
+          }.id(d.page).disabled(!d.idle || d.busy || d.trial != nil)
         }
         Spacer(minLength: 0)
       }.padding(29).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
     }.frame(minWidth: 824, minHeight: 610).tint(accent)
+      .sheet(isPresented: $d.practice) { Practice(d: d) }
+      .alert("Try your return shortcut", isPresented: $d.waitingForHome) {
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(
+          "Press Control + Shift + " + String(d.homeKey)
+            + " now. The picture will stay here. Then try switching again.")
+      }
+      .alert("Did you see both pictures?", isPresented: $d.trialConfirm) {
+        Button("No", role: .cancel) {}
+        Button("Yes, both worked") { d.profiles[d.index].monitorChecked = Date() }
+      } message: {
+        Text("Confirm only if you saw the other device and then this computer again.")
+      }
       .alert("Enable display switching?", isPresented: $d.askDisplay) {
         Button("Cancel", role: .cancel) {}
         Button("Enable") { d.profiles[d.index].mode = .combined }
@@ -110,11 +140,12 @@ struct Dashboard: View {
       .alert("Remove “\(d.p.name)”?", isPresented: $d.askRemove) {
         Button("Cancel", role: .cancel) {}
         Button("Remove", role: .destructive) {
-          let old = d.index
-          d.index = 0
-          d.profiles.remove(at: old)
-          d.applyShortcut()
+          d.forget()
         }
+      } message: {
+        Text(
+          "This removes the saved device and its shortcut. To unpair, choose Forget This Device in Bluetooth settings. Revoke KeyRaft access under Privacy & Security → Accessibility and Bluetooth."
+        )
       }
       .alert("Share your keyboard and mouse with “\(d.p.name)”?", isPresented: $d.confirmDirect) {
         Button("Cancel", role: .cancel) {}
@@ -136,7 +167,7 @@ struct Dashboard: View {
         width: 33, height: 33
       ).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 3) {
-        Text(title).fontWeight(.semibold).lineLimit(1)
+        Text(title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
         Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
       }
@@ -163,7 +194,10 @@ struct Dashboard: View {
     HStack {
       Text("Destinations").font(.headline)
       Spacer()
-      Button("Manage devices") { d.page = .setup }.disabled(!d.idle || d.busy)
+      Text("Keyboard & mouse · " + (d.active ? d.p.name : "Here")).font(.callout)
+    }
+    if !d.lastPicture.isEmpty {
+      Label("Last confirmed picture · " + d.lastPicture, systemImage: "display").font(.callout)
     }
     ScrollView {
       VStack(alignment: .leading, spacing: 15) {
@@ -179,32 +213,15 @@ struct Dashboard: View {
             profile.icon,
             profile.name, profile.detail, profile.digit ?? 0, actionTitle: profile.actionTitle
           ) { d.route(i) }
-          .disabled(!profile.console && (!d.idle || d.busy))
+          .disabled(d.busy || !d.idle || d.trial != nil)
         }
       }.card().padding(1)
     }
-    HStack {
-      if !d.idle {
-        Button("Return control") { d.toggle() }.buttonStyle(PillButton(primary: true))
-      } else {
-        profilePicker
-        if d.p.console {
-          Button("Switch display") { d.route(d.index) }.buttonStyle(PillButton(primary: true))
-            .disabled(d.busy)
-        } else {
-          Button(
-            !d.p.valid ? "Set up a device" : !d.trusted ? "Allow Accessibility" : "Share input"
-          ) {
-            if d.p.valid && !d.trusted { d.requestAccessibility() } else { d.toggle() }
-          }
-          .buttonStyle(PillButton(primary: true)).disabled(d.busy)
-          if d.p.valid {
-            Button("Test connection") { d.start(test: true) }.buttonStyle(PillButton()).disabled(
-              d.busy)
-          }
-        }
-      }
-      Spacer()
+    if !d.idle {
+      Button(d.active ? "Return control" : "Cancel connection") { d.toggle() }.buttonStyle(
+        PillButton(primary: true))
+    } else {
+      Button("Set up or test a device") { d.page = .setup }.disabled(d.busy)
     }
     VStack(alignment: .leading, spacing: 4) {
       if !d.message.isEmpty { Text(d.message) }
@@ -313,11 +330,18 @@ struct Dashboard: View {
       profilePicker
       Spacer()
       Menu("Add device") {
-        Button("Linux computer") { d.addDevice(.linux) }
+        Button("Computer with KeyRaft") { d.addDevice(.linux) }
         Button("Tablet or Bluetooth device") { d.addDevice(.bluetooth) }
         Button("Console or video source") { d.addDevice(.video) }
       }.fixedSize()
-      Button("Remove") { d.askRemove = true }.disabled(d.profiles.count == 1)
+      Button("Forget device…") { d.askRemove = true }
+    }
+    if d.profiles.count > 1 {
+      HStack {
+        Text("Device order")
+        Button("Move up") { d.moveDevice(-1) }.disabled(d.index == 0)
+        Button("Move down") { d.moveDevice(1) }.disabled(d.index + 1 == d.profiles.count)
+      }
     }
     VStack(alignment: .leading, spacing: 13) {
       LabeledContent("Device name") {
@@ -336,9 +360,10 @@ struct Dashboard: View {
       if d.p.usesDisplay { Button("Set up monitor") { d.page = .display } }
       if !d.p.console {
         Divider()
+        Text("1. Pair and select a device").font(.headline)
         radioStatus
         Picker("Other device", selection: $d.profiles[d.index].hid) {
-          Text("Linux with KeyRaft").tag(false)
+          Text("KeyRaft app").tag(false)
           Text("Tablet or other device").tag(true)
         }.pickerStyle(.segmented)
         Text(
@@ -350,6 +375,8 @@ struct Dashboard: View {
         HStack {
           Button("Bluetooth settings") {
             if d.p.hid {
+              d.engine.cancelPairing()
+              d.pairingUntil = Date().addingTimeInterval(120)
               d.message =
                 d.engine.preparePairing()
                 ?? "Pair the device within two minutes, then refresh the paired device list."
@@ -374,6 +401,36 @@ struct Dashboard: View {
               : ""
           }
         }.disabled(d.radio != .ready)
+        if d.p.hid {
+          if let end = d.pairingUntil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+              if context.date < end {
+                HStack {
+                  Text("Waiting for device")
+                  Text(end, style: .timer)
+                  Button("Cancel pairing") {
+                    d.engine.cancelPairing()
+                    d.pairingUntil = nil
+                    d.message = "Pairing paused. Open Bluetooth settings to try again."
+                  }
+                }
+              }
+            }
+          }
+          if d.p.valid {
+            Button("Wait for this device to connect") {
+              if d.engine.listen(forPeer: d.p.address.replacingOccurrences(of: ":", with: "-")) {
+                d.pairingUntil = Date().addingTimeInterval(120)
+                d.message = "Connect from the other device, then choose Test connection."
+              } else {
+                d.message = "Choose a paired device and try again."
+              }
+            }.disabled(d.radio != .ready)
+          }
+          DisclosureGroup("Connection details") {
+            Text(d.engine.connectionSteps()).font(.caption).textSelection(.enabled)
+          }
+        }
         if d.p.valid {
           let peer = d.devices.first {
             $0["address"]?.lowercased().replacingOccurrences(of: "-", with: ":")
@@ -385,6 +442,7 @@ struct Dashboard: View {
           TextField("Bluetooth address", text: $d.profiles[d.index].address)
             .font(.system(.body, design: .monospaced))
         }
+        Text("2. Check the connection").font(.headline)
         HStack {
           Button("Test connection") { d.start(test: true) }.disabled(
             !d.p.valid || d.radio != .ready)
@@ -398,9 +456,26 @@ struct Dashboard: View {
         }
       }
     }.textFieldStyle(.roundedBorder).card()
-      .onChange(of: d.p.address) { _, _ in d.message = "" }
-      .onChange(of: d.p.hid) { _, _ in d.message = "" }
+      .onChange(of: d.p.address) { _, _ in
+        d.message = ""
+        d.engine.cancelPairing()
+        d.pairingUntil = nil
+      }
+      .onChange(of: d.p.hid) { _, _ in
+        d.message = ""
+        d.engine.cancelPairing()
+        d.pairingUntil = nil
+      }
     if !d.p.console {
+      if let date = d.p.linkChecked {
+        Label("Connection passed · " + date.formatted(), systemImage: "checkmark.circle")
+      }
+      Text("3. Practice returning, then share").font(.headline)
+      Text("Press Control + Shift + Escape to return here.").font(.callout)
+      HStack {
+        Button("Practice here") { d.practice = true }
+        if d.practiced { Label("Practiced", systemImage: "checkmark.circle") }
+      }
       HStack {
         Label(d.accessibilityStatus, systemImage: d.trusted ? "checkmark.shield" : "hand.raised")
         Spacer()
@@ -408,7 +483,10 @@ struct Dashboard: View {
       }
     }
     HStack {
-      Button("Done") { d.page = .desk }.buttonStyle(PillButton(primary: true)).disabled(
+      if !d.p.console && d.p.linkChecked != nil && d.trusted {
+        Button(d.p.actionTitle) { d.toggle() }.buttonStyle(PillButton(primary: true))
+      }
+      Button("Done") { d.page = .desk }.buttonStyle(PillButton()).disabled(
         (d.p.usesDisplay && !d.p.validMonitor) || (!d.p.console && !d.p.valid))
       Spacer()
       Link(
@@ -444,6 +522,7 @@ struct Dashboard: View {
       Divider()
       settingsLink(.input, "Destination shortcuts, pointer speed and scrolling")
     }.card()
+    LocalSettings(d: d)
     VStack(alignment: .leading, spacing: 12) {
       Text("Monitor recovery").font(.headline)
       if !d.p.console {
@@ -552,6 +631,13 @@ struct Dashboard: View {
       }
       if !d.displayMessage.isEmpty { Text(d.displayMessage).textSelection(.enabled).font(.callout) }
       if d.p.usesDisplay && d.p.validMonitor {
+        if let date = d.p.monitorChecked {
+          Label("Return confirmed · " + date.formatted(), systemImage: "checkmark.circle")
+        }
+        Text(
+          "Keep the monitor buttons nearby. The test tries to return automatically after 15 seconds."
+        )
+        Button("Test both pictures…") { d.askTrial = true }.disabled(d.recovery != nil)
         Button("Done") { d.page = .desk }.buttonStyle(PillButton(primary: true))
       }
       DisclosureGroup("Advanced monitor settings") {
@@ -600,6 +686,12 @@ struct Dashboard: View {
         d.detectedInput = nil
         d.displayMessage = ""
       }
+      .alert("Try switching for 15 seconds?", isPresented: $d.askTrial) {
+        Button("Cancel", role: .cancel) {}
+        Button("Start test") { d.beginTrial() }
+      } message: {
+        Text("If the picture stays away, use the monitor buttons to select input " + d.p.home + ".")
+      }
       .alert("Learn the other input?", isPresented: $d.askLearn) {
         Button("Cancel", role: .cancel) {}
         Button("Start 15-second timer") { d.inspect(read: true, delay: 15) }
@@ -615,7 +707,10 @@ struct Dashboard: View {
   }
   func bindingRow(_ name: String, _ key: Int, set: @escaping (Int) -> Void) -> some View {
     HStack {
-      Text(name).lineLimit(1)
+      Text(name).fixedSize(horizontal: false, vertical: true)
+      if key != 0 && d.activeDigit(key) == 0 {
+        Label("In use", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+      }
       Spacer()
       Picker(
         name,
@@ -657,6 +752,15 @@ struct Dashboard: View {
         Slider(value: $d.profiles[d.index].speed, in: 0.25...3, step: 0.05)
           .accessibilityLabel("Pointer speed").accessibilityValue(
             String(format: "%.2f times", d.p.speed))
+        Toggle(
+          "Swap Command and Control",
+          isOn: Binding(
+            get: { d.p.swapModifiers ?? false }, set: { d.profiles[d.index].swapModifiers = $0 }))
+        Button("Reset keyboard and pointer") {
+          d.profiles[d.index].swapModifiers = nil
+          d.profiles[d.index].speed = 1
+          d.profiles[d.index].invert = false
+        }
         Toggle("Reverse scrolling", isOn: $d.profiles[d.index].invert)
       }.card()
     }

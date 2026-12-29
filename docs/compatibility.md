@@ -20,7 +20,13 @@ KeyRaft is a source preview. A green build does not certify a particular Bluetoo
 | Phones and tablets | No sender | Direct Bluetooth test only. No confirmed device yet |
 | Consoles | No sender | Display switching only on a compatible monitor |
 
-The installed Mac app and Linux receiver passed a Bluetooth heartbeat test. The receiver also passed its adapter and virtual keyboard and mouse checks. A rebuilt Mac app signed with the same local identity retained Accessibility access. These results cover one setup.
+The Mac and Linux receiver completed 25 consecutive connection tests with four acknowledged heartbeats each. All 100 checks passed. The test sent no keyboard or pointer events and did not measure typing latency. The receiver also passed its adapter and virtual keyboard and mouse checks. A rebuilt Mac app signed with the same local identity retained Accessibility access. These results cover one setup.
+
+## Repeatability
+
+The simulated monitor backend completed 100 round trips with zero failures. Separate fixtures cover duplicate identifiers, a missing display and delayed returns. These tests cannot establish whether a physical monitor responds while another input is visible. A Linux display scan found no usable endpoint on the tested cable path.
+
+A static ARM64 receiver cross-build succeeded. No ARM hardware trial has been completed. See [platform experiments](../experiments/README.md) and the [release checklist](release.md).
 
 ## Monitor input codes
 
@@ -37,4 +43,4 @@ Use [the report form](https://github.com/JohnnyBoomKek/keyraft/issues/new/choose
 
 ## Roadmap
 
-First improve reconnect recovery and make a clean build reproducible on a second desk. Next test guided display setup across more monitors and add automatic return during the first trial. For HID, prioritize paired Linux hosts, service discovery, descriptor validation, a complete control channel, and reliable all-keys-up handling. Test tablets and consoles individually before listing support. Packaging and notarization follow repeatable installation tests.
+First improve reconnect recovery and make a clean build reproducible on a second desk. Next test the timed return on more monitors and cable paths. For HID, prioritize paired Linux hosts, service discovery, descriptor validation, a complete control channel, and reliable all-keys-up handling. Test tablets and consoles individually before listing support. Packaging and notarization follow repeatable installation tests.

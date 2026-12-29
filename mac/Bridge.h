@@ -9,6 +9,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)removeShortcut;
 - (void)connect:(NSString *)address test:(BOOL)test hid:(BOOL)hid;
 - (nullable NSString *)preparePairing;
+@property(copy) NSString *destination;
+@property BOOL swapModifiers;
+- (void)cancelPairing;
+- (BOOL)listenForPeer:(NSString *)address;
+- (NSString *)connectionSteps;
++ (BOOL)testReports;
 - (void)stop;
 + (NSInteger)radioPower;
 + (BOOL)trusted;

@@ -49,6 +49,36 @@ fn devices() -> io::Result<(Device, Device)> {
         .build()?;
     Ok((kb, mouse))
 }
+// Release held keys even when a socket closes halfway through a drag.
+struct Held {
+    down: [bool; 277],
+}
+impl Held {
+    fn new() -> Self {
+        Self { down: [false; 277] }
+    }
+    fn set(&mut self, code: u16, value: i32) {
+        self.down[code as usize] = value != 0;
+    }
+    fn release(&mut self, mut emit: impl FnMut(u16)) {
+        for (code, down) in self.down.iter_mut().enumerate() {
+            if std::mem::take(down) {
+                emit(code as u16);
+            }
+        }
+    }
+}
+fn negotiate(stream: &mut File) -> io::Result<bool> {
+    let mut hello = [0; 9];
+    if stream.read(&mut hello)? != 8 || hello[0] != 0 || hello[2..8] != [0; 6] {
+        return Ok(false);
+    }
+    if hello[1] != 1 {
+        stream.write_all(b"V1")?;
+        return Ok(false);
+    }
+    Ok(true)
+}
 fn session(mut stream: File) -> io::Result<()> {
     let timeout = libc::timeval {
         tv_sec: 2,
@@ -65,11 +95,28 @@ fn session(mut stream: File) -> io::Result<()> {
             ))?;
         }
     }
-    let mut hello = [0; 9];
-    if stream.read(&mut hello)? != 8 || hello[..8] != [0, 1, 0, 0, 0, 0, 0, 0] {
+    if !negotiate(&mut stream)? {
         return Ok(());
     }
     let (mut keyboard, mut mouse) = devices()?;
+    let mut held = Held::new();
+    let result = forward(stream, &mut keyboard, &mut mouse, &mut held);
+    held.release(|code| {
+        let device = if code >= 272 {
+            &mut mouse
+        } else {
+            &mut keyboard
+        };
+        let _ = device.emit(&[Event::new(1, code, 0)]);
+    });
+    result
+}
+fn forward(
+    mut stream: File,
+    keyboard: &mut Device,
+    mouse: &mut Device,
+    held: &mut Held,
+) -> io::Result<()> {
     stream.write_all(b"OK")?;
     let mut buf = [0u8; 65536];
     loop {
@@ -87,12 +134,15 @@ fn session(mut stream: File) -> io::Result<()> {
             match data[0] {
                 0 if code == 0 && v == 0 => stream.write_all(b"OK")?,
                 1 if matches!(code, 1..=111 | 125 | 126) && matches!(v, 0 | 1) => {
+                    held.set(code, v);
                     keyboard.emit(&[Event::new(1, code, v)])?
                 }
                 1 if (272..=276).contains(&code) && matches!(v, 0 | 1) => {
+                    held.set(code, v);
                     mouse.emit(&[Event::new(1, code, v)])?
                 }
                 2 if matches!(code, 6 | 8) => {
+                    held.set(code, v);
                     mouse.emit(&[Event::new(2, code, v.clamp(-100, 100))])?
                 }
                 3 => mouse.emit(&[
@@ -215,6 +265,35 @@ mod tests {
             "02:11:22:33:44:55:66",
         ] {
             assert!(parse_address(peer).is_err())
+        }
+    }
+    #[test]
+    fn release_on_drop() {
+        let mut held = Held::new();
+        let codes = [29, 42, 54, 56, 97, 100, 125, 126, 272, 273, 274, 275, 276];
+        for code in codes {
+            held.set(code, 1);
+        }
+        held.set(30, 1);
+        held.set(30, 0);
+        let mut releases = Vec::new();
+        held.release(|k| releases.push(k));
+        held.release(|_| panic!("duplicate release"));
+        assert_eq!(releases, codes);
+    }
+    #[test]
+    fn supported_versions() {
+        use std::os::unix::net::UnixStream;
+        for version in [0, 1, 2, 255] {
+            let (mut a, b) = UnixStream::pair().unwrap();
+            a.write_all(&[0, version, 0, 0, 0, 0, 0, 0]).unwrap();
+            let mut file = File::from(std::os::fd::OwnedFd::from(b));
+            assert_eq!(negotiate(&mut file).unwrap(), version == 1);
+            if version != 1 {
+                let mut reply = [0; 2];
+                a.read_exact(&mut reply).unwrap();
+                assert_eq!(&reply, b"V1");
+            }
         }
     }
     #[test]
