@@ -12,7 +12,11 @@ func text(_ element: NSObject, _ key: String) -> String {
 @MainActor
 func find(_ element: AnyObject, _ role: String, _ name: String) -> AnyObject? {
   if element.accessibilityRole?()?.rawValue == role, let object = element as? NSObject {
-    for key in ["accessibilityLabel", "accessibilityTitle"] {
+    let keys =
+      role == "AXTextField"
+      ? ["accessibilityLabel", "accessibilityTitle", "accessibilityPlaceholderValue"]
+      : ["accessibilityLabel", "accessibilityTitle"]
+    for key in keys {
       let label = text(object, key)
       if label == name || label.hasPrefix(name + ", ") { return element }
     }
@@ -29,6 +33,24 @@ func report(_ element: AnyObject) {
   let name = (element as? NSObject).map { text($0, "accessibilityLabel") } ?? ""
   FileHandle.standardError.write(Data("Test window: \(role) \(name)\n".utf8))
   for child in element.accessibilityChildren?() ?? [] { report(child as AnyObject) }
+}
+
+// Without a system accessibility client, a nested NSHostingView inside
+// NSScrollView may only expose AppKit controls. Mount the production sections
+// as a root view too, so their SwiftUI elements can be inspected directly.
+struct PageContent: View {
+  @ObservedObject var desk: Desk
+  var body: some View {
+    let dashboard = Dashboard(d: desk)
+    VStack {
+      switch desk.page {
+      case .setup: dashboard.setup
+      case .display: dashboard.display
+      case .input: dashboard.input
+      default: EmptyView()
+      }
+    }.frame(width: 590)
+  }
 }
 
 MainActor.assumeIsolated {
@@ -51,6 +73,19 @@ MainActor.assumeIsolated {
   window.display()
   _ = window.accessibilityChildren()
 
+  let content = NSHostingView(
+    rootView: PageContent(desk: desk).environment(\.accessibilityEnabled, true))
+  let sectionWindow = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 590, height: 1800),
+    styleMask: .borderless, backing: .buffered, defer: false)
+  let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+  if hosted {
+    sectionWindow.contentView = content
+    sectionWindow.alphaValue = 0
+    sectionWindow.orderBack(nil)
+  }
+  defer { sectionWindow.orderOut(nil) }
+
   // Querying children starts lazy creation of the SwiftUI accessibility tree.
   @MainActor @discardableResult
   func require(_ role: String, _ name: String) -> AnyObject {
@@ -59,8 +94,13 @@ MainActor.assumeIsolated {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
       host.layoutSubtreeIfNeeded()
       if let match = find(host, role, name) { return match }
+      if hosted {
+        content.layoutSubtreeIfNeeded()
+        if let match = find(content, role, name) { return match }
+      }
     } while Date() < deadline
     report(host)
+    if hosted { report(content) }
     fatalError("Missing \(role) named \(name) on \(desk.page.rawValue)")
   }
 

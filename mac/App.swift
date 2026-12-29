@@ -21,7 +21,6 @@ extension View {
 struct Dashboard: View {
   @ObservedObject var d: Desk
   @Environment(\.colorScheme) var scheme
-  @Environment(\.accessibilityEnabled) private var accessibilityEnabled
   var accent: Color { scheme == .dark ? .sea : .fern }
   var body: some View {
     HStack(spacing: 0) {
@@ -117,8 +116,6 @@ struct Dashboard: View {
               case .desk: EmptyView()
               }
             }.padding(1).padding(.bottom, 14)
-              // The scroll view creates a separate AppKit hosting boundary.
-              .environment(\.accessibilityEnabled, accessibilityEnabled)
           }.id(d.page).disabled(!d.idle || d.busy || d.trial != nil)
         }
         Spacer(minLength: 0)
@@ -357,7 +354,7 @@ struct Dashboard: View {
     }
     VStack(alignment: .leading, spacing: 13) {
       LabeledContent("Device name") {
-        TextField("Name", text: $d.profiles[d.index].name).accessibilityLabel("Device name")
+        TextField("Device name", text: $d.profiles[d.index].name).accessibilityLabel("Device name")
           .frame(width: 285)
       }
       HStack(spacing: 3) {
@@ -680,10 +677,10 @@ struct Dashboard: View {
               }))
           HStack {
             Text("Mac code")
-            TextField("Code", text: $d.profiles[d.index].home)
+            TextField("This computer input code", text: $d.profiles[d.index].home)
               .accessibilityLabel("This computer input code").frame(width: 54)
             Text("Other code")
-            TextField("Code", text: $d.profiles[d.index].away)
+            TextField("Other device input code", text: $d.profiles[d.index].away)
               .accessibilityLabel("Other device input code").frame(width: 54)
             Button("Swap codes") {
               let home = d.p.home
