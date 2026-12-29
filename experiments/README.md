@@ -32,6 +32,10 @@ The fixture exercises libei delivery, frame encoding, local emergency release an
 
 ## Windows
 
+Run `python tests/test_windows_receiver.py` to check the receiver's frame conversion and disconnect handling. The tests never post system input. The prototype accepts a subset of physical key positions, five mouse buttons, relative movement and both scroll axes. It has no Bluetooth listener.
+
+For a supervised test on a standard Windows desktop account, use Python 3 with Tk and run `python experiments/windows_receiver.py --trial`. Select a plain Latin keyboard layout, release the modifier keys and click **Test**. Keep the window focused. The trial submits one fixed key press and its disconnect release together. A pass requires the test field to receive a character and both key events. Record the Windows version, account type, layout and result. This checks the local input path only. The foreground check cannot prevent another window taking focus after the check.
+
 [Raw Input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices) can supply sender events. Before enabling forwarding, test local suppression and the emergency return independently. Windows [Bluetooth sockets](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-socket) support RFCOMM. Our current Classic L2CAP endpoint needs a separate transport implementation to interoperate. For a receiver, [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) is limited by integrity level. Test ordinary apps as a standard user and stop at elevated prompts.
 
 For display selection, enumerate physical monitor handles, read the current source first and test an explicitly confirmed input with [SetVCPFeature](https://learn.microsoft.com/en-us/windows/win32/api/lowlevelmonitorconfigurationapi/nf-lowlevelmonitorconfigurationapi-setvcpfeature). Preserve the original source, check the physical identity before returning and always release monitor handles. Validate each monitor and cable before claiming support.

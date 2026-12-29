@@ -37,3 +37,10 @@ jobs:
         with:
           name: receiver-preview
           path: linux/target/KeyRaft-*.tar.gz*
+  windows-receiver:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python tests/test_windows_receiver.py
