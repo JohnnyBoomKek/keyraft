@@ -44,3 +44,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python tests/test_windows_receiver.py
+      - if: github.event_name == 'push'
+        run: ./tests/windows_desktop.ps1
