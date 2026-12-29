@@ -24,7 +24,7 @@ The Mac and Linux receiver completed 25 consecutive connection tests with four a
 
 ## Repeatability
 
-The simulated monitor backend completed 100 round trips with zero failures. Separate fixtures cover duplicate identifiers, a missing display and delayed returns. These tests cannot establish whether a physical monitor responds while another input is visible. A Linux display scan found no usable endpoint on the tested cable path.
+The simulated monitor backend completed 100 round trips with zero failures. Separate fixtures cover duplicate identifiers, a missing display and delayed returns. These tests cannot establish whether a physical monitor responds while another input is visible. On the Odyssey G61SD, the Apple silicon HDMI connection reported input 6. Linux detected the same screen over DisplayPort, but ddcutil 3.0.2 could not read the current input using either standard or file I/O. This result applies to that connection. [Read-only checks](../experiments/README.md#check-a-monitor-without-changing-the-picture) are available for Linux and Intel Macs.
 
 The [ARM64 receiver](hardware-tests.md#arm64-receiver) passed native Linux input tests on a hosted Ubuntu VM. Testing with a Bluetooth radio on a small ARM computer is still pending. See [platform experiments](../experiments/README.md) and the [release checklist](release.md).
 

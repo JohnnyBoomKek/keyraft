@@ -45,3 +45,12 @@ For display selection, enumerate physical monitor handles, read the current sour
 ## Bluetooth Low Energy
 
 A separate peripheral implementation would use [Core Bluetooth service publication](https://developer.apple.com/documentation/corebluetooth/cbperipheralmanager) and the Bluetooth SIG [HID over GATT profile](https://www.bluetooth.com/specifications/specs/hid-over-gatt-profile-1-0/). Classic channel numbers have no role in this path. The [local service probe](../docs/hardware-tests.md) found that macOS 27.0 rejected registration of the standard HID service. Other systems still require publication, subscription, encryption and reconnection tests. Reuse report payloads only after checking framing and per-report characteristics. No BLE device support is claimed.
+
+## Check a monitor without changing the picture
+
+Connect one external screen directly. Run `python3 experiments/display.py` from the project root with one of these helpers on your path.
+
+- Linux uses [ddcutil](https://www.ddcutil.com/command_getvcp/) to find a single external HDMI, DVI or DisplayPort connector and read the current input.
+- Intel Macs use the release build of [ddcctl](https://github.com/kfix/ddcctl/tree/06c7ab6eba5b1c903678f8113a92cef990acaf90). The question mark in the input query requests the current value.
+
+The probe prints only an input number or a short diagnostic. If it detects a screen but cannot read the input, check the monitor’s DDC/CI setting and cable. Neither result proves a switch or a return trip. Keep using the monitor buttons on these platforms. The hosted Intel check exercises discovery and allows a missing or unreadable display. Run `python3 -B tests/test_display.py` to check parsing without hardware.
