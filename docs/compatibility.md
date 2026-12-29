@@ -26,7 +26,7 @@ The Mac and Linux receiver completed 25 consecutive connection tests with four a
 
 The simulated monitor backend completed 100 round trips with zero failures. Separate fixtures cover duplicate identifiers, a missing display and delayed returns. These tests cannot establish whether a physical monitor responds while another input is visible. A Linux display scan found no usable endpoint on the tested cable path.
 
-A static ARM64 receiver cross-build succeeded. No ARM hardware trial has been completed. See [platform experiments](../experiments/README.md) and the [release checklist](release.md).
+The [ARM64 receiver](hardware-tests.md#arm64-receiver) passed native Linux input tests on a hosted Ubuntu VM. Testing with a Bluetooth radio on a small ARM computer is still pending. See [platform experiments](../experiments/README.md) and the [release checklist](release.md).
 
 The [hardware test notes](hardware-tests.md) cover 200 Bluetooth pointer events, kernel-level disconnect releases, a native secure text field and a Bluetooth Low Energy service registration test. The optional discovery check found the paired computer while its setup listener was open and returned no matches after it closed. Some cold connection attempts failed, so keep the manual paired-device option available.
 

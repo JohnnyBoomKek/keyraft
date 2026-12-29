@@ -193,9 +193,13 @@ fn parse_address(value: &str) -> io::Result<[u8; 6]> {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--check"] {
-        check::bluetooth()?;
-        println!("Bluetooth adapter is powered on");
+    if args == ["--check"] || args == ["--check-input"] {
+        if args == ["--check"] {
+            check::bluetooth()?;
+            println!("Bluetooth adapter is powered on");
+        } else {
+            println!("Checking input only. Bluetooth has not been tested.");
+        }
         let _pair = devices().map_err(|e| {
             io::Error::other(format!(
                 "Cannot create input devices. Check access to /dev/uinput ({e})."
@@ -205,7 +209,9 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     if args.is_empty() || args == ["--help"] {
-        println!("keyraft --check | keyraft MAC_ADDRESS [--disconnect-on-exit]");
+        println!(
+            "keyraft --check | keyraft --check-input | keyraft MAC_ADDRESS [--disconnect-on-exit]"
+        );
         return Ok(());
     }
     let allowed = parse_address(&args[0])?;

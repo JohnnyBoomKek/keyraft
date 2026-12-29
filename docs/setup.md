@@ -51,7 +51,7 @@ cargo build --release --locked
 ./target/release/keyraft --check
 ```
 
-The check first looks for a powered Bluetooth adapter. If it fails there, turn on Bluetooth and check that the Bluetooth service is running. Then KeyRaft creates and drops two virtual devices without pressing any keys. If it fails, check `ls -l /dev/uinput` and `test -w /dev/uinput && echo writable`. If the node is missing, your distribution may require loading the uinput module. Ask your administrator for a narrowly scoped active-seat permission if needed. Avoid granting all users access or running the receiver as root.
+The check first looks for a powered Bluetooth adapter. To check the keyboard and mouse separately while you troubleshoot Bluetooth, run `./target/release/keyraft --check-input`. You still need the full `--check` before pairing. If the full check stops at the adapter, turn on Bluetooth and check that the Bluetooth service is running. The input check creates and drops two virtual devices without pressing any keys. If it fails, check `ls -l /dev/uinput` and `test -w /dev/uinput && echo writable`. If the node is missing, your distribution may require loading the uinput module. Ask your administrator for a narrowly scoped active-seat permission if needed. Avoid granting all users access or running the receiver as root.
 
 Start the receiver in the foreground. Replace the example address with **the Mac’s address**.
 

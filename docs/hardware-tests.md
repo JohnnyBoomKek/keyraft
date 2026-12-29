@@ -112,3 +112,19 @@ KEYRAFT_MAC=02:11:22:33:44:55 build/hid-host
 ```
 
 The host issues one SDP query and reuses that record for the second connection. It requires authenticated, encrypted links to ports 17 and 19. Both processes must exit successfully. Look for two confirmed protocol replies on Linux and both incoming channels in each Mac session. The expected reply to GET_PROTOCOL is a DATA header of type Other followed by the report-mode byte, as defined in the [Bluetooth HID Profile, sections 3.1.2.5 and 3.1.2.9](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/hid_v1-1-2_1761240898/HID_v1.1.2/out/en/index-en.html). Even a pass would require a separate text and pointer trial before claiming input support.
+
+## ARM64 receiver
+
+The [native ARM64 trial](https://github.com/JohnnyBoomKek/keyraft/actions/runs/52509725876/job/162452153356) ran on an Ubuntu 24.04 ARM virtual machine with kernel 7.0.0-1020-azure. The extracted aarch64 binary created both virtual devices as an ordinary user. The kernel observer saw all eight modifier and five button releases on disconnect. The guest had no test radio. A small physical computer still needs the following checks.
+
+1. Confirm that `uname -m` prints `aarch64`. Download the **arm64-receiver-preview** artifact from a successful [ARM64 workflow run](https://github.com/JohnnyBoomKek/keyraft/actions/workflows/arm64.yml). Extract the outer ZIP and open a terminal in that folder.
+2. Check the archive before extracting it. Stop if the checksum fails.
+
+   ```sh
+   sha256sum -c KeyRaft-aarch64.tar.gz.sha256 &&
+     tar -xzf KeyRaft-aarch64.tar.gz
+   ```
+
+3. Run `./KeyRaft-aarch64/keyraft --check-input` as the desktop user. This checks virtual devices only. If the system reports an incompatible C library, [build from source](setup.md) on the computer.
+4. Run `./KeyRaft-aarch64/keyraft --check` with Bluetooth enabled. Pair the sender and use the [setup guide](setup.md) to test typing, motion and return in a blank document. Keep another local input device available.
+5. Record the board model, OS, desktop, adapter, test build, first switch and return result. Omit device addresses and typed text.
