@@ -69,3 +69,19 @@ bash tests/input-methods.sh
 ```
 
 The keyboard map test composed **é** using a dead acute accent and checked the German umlaut, ISO key and Japanese layout keys. The input method check started a private Fcitx instance and switched its focused test context between German, Japanese and US keyboards. The test leaves the current desktop input method alone.
+
+## Desktop input delivery
+
+Run `bash tests/desktop.sh` on x86-64 Linux with Docker, KVM, 4 GB of available memory and at least 10 GB of free disk space. The temporary container downloads the Debian desktop packages and builds a private guest disk. Run only the top-level script. The other scripts configure the disposable image and its test accounts.
+
+Each trial boots an offline QEMU guest from a clean snapshot. The test process has a regular account with write access to the guest’s virtual input interface. A local socket carries fixed frames through the Rust receiver’s session handler. The test checks the handshake, waits for device discovery, then looks for motion at two positions, a left click and release, scrolling, and a K press and release in a focused GTK window. The Wayland checks require the native GTK Wayland backend. The VM has no host input devices, Bluetooth adapter or desktop connection.
+
+| Debian 13 guest | Focused window | Setup detail |
+| --- | --- | --- |
+| GNOME Shell 48.7, Wayland | All six event types | Escape dismissed the overview before the trial. To allow for pointer entry, the check sends four movements and requires two distinct positions. |
+| Plasma 6.3.6, Wayland | All six event types | A minimal workspace opened the window but the shell failed to start. The trial requires the full desktop, KWin and the Plasma shell. |
+| Xorg 21.1.16, Openbox | All six event types | Checked both a single display and two independently assigned seats. |
+
+The two-seat runs use two separate X servers, virtual graphics cards, accounts and windows. The first run leaves the virtual keyboard and mouse on the default seat. The second assigns both to the other seat with a guest-only udev rule. On Xorg 21.1.16, the selected window received all six event types in each run. The other received none.
+
+**On shared computers, check which screen receives input before typing anything private.** Device assignment follows the system’s seat rules. Running the receiver under a particular user account does not select that user’s screen. The trial checks routing between seats, not isolation between accounts that can write to the virtual input interface.

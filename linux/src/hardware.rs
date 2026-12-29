@@ -150,3 +150,47 @@ fn latency() {
         );
     });
 }
+
+// Run only inside the disposable desktop test guest. The host desktop must
+// never see these events, even if someone invokes all ignored tests locally.
+#[test]
+#[ignore = "requires an isolated KeyRaft desktop test VM"]
+fn desktop_guest() {
+    assert_eq!(
+        std::fs::read_to_string("/sys/class/dmi/id/product_name")
+            .unwrap()
+            .trim(),
+        "KeyRaft desktop test"
+    );
+    assert_ne!(unsafe { libc::geteuid() }, 0);
+    let (mut tx, rx) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || session(File::from(std::os::fd::OwnedFd::from(rx))));
+    let hello = [0, 1, 0, 0, 0, 0, 0, 0];
+    let mut ack = [0; 2];
+    tx.write_all(&hello).unwrap();
+    tx.read_exact(&mut ack).unwrap();
+    assert_eq!(&ack, b"OK");
+    // Keep the connection alive during device discovery by the compositor.
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        tx.write_all(&hello).unwrap();
+        tx.read_exact(&mut ack).unwrap();
+        assert_eq!(&ack, b"OK");
+    }
+    for frame in [
+        [3, 1, 22, 0, 11, 0, 0, 0],
+        [3, 1, 19, 0, 7, 0, 0, 0],
+        [3, 1, 12, 0, 5, 0, 0, 0],
+        [3, 1, 10, 0, 4, 0, 0, 0],
+        [1, 1, 16, 1, 1, 0, 0, 0],
+        [1, 1, 16, 1, 0, 0, 0, 0],
+        [2, 1, 8, 0, 1, 0, 0, 0],
+        [1, 1, 37, 0, 1, 0, 0, 0],
+        [1, 1, 37, 0, 0, 0, 0, 0],
+    ] {
+        tx.write_all(&frame).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    drop(tx);
+    server.join().unwrap().unwrap();
+}

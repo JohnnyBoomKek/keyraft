@@ -4,6 +4,8 @@ Use the **sender** for the computer with the keyboard and mouse and the **receiv
 
 Keep both computers awake and leave automatic display switching off. If you share a monitor, use its physical selector to check each screen during setup. A successful test ends with the pointer moving on the sender again after **Control + Shift + Escape**.
 
+If two people use the receiving computer at the same time with separate screens and keyboards, check where the pointer moves before you type. The computer decides which screen gets the keyboard and mouse. If the wrong person gets control, press **Control + Shift + Escape** and stop sharing.
+
 ## Try a tablet without installing a receiver
 
 1. On first launch choose **Try a tablet or phone**. Otherwise choose **Devices → Add device → Tablet or Bluetooth device**. Keep **Keyboard & mouse only** selected.
