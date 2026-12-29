@@ -24,11 +24,17 @@ m1ddc display serial=YOUR_SERIAL get input
 
 Return with the monitor controls and inspect Terminal. If the display disappears or the read fails, keep manual switching until you have confirmed a reliable return path.
 
-Enter **decimal** input codes. For example, if the monitor reports 15 while showing the sender and 17 while showing the receiver, use 15 for **Mac input** and 17 for **Destination input**. Reverse the values if the cables are reversed.
+Enter **decimal** input codes. For example, if the monitor reports 15 while showing the sender and 17 while showing the receiver, use 15 for **Mac input** and 17 for **Destination input**. Choose **Swap inputs** if the cables are reversed. This edits the saved codes without changing the picture.
 
 Input codes can vary by firmware. Check the [tested monitor examples](compatibility.md#monitor-input-codes) if a preset does not work. Always confirm the picture on screen as well as the reported value.
 
-## 3. Test a round trip
+## 3. Configure recovery
+
+Open **Settings** with **Command + comma** and choose the same destination. **Keep the Mac display awake while sharing** is enabled by default. It temporarily prevents idle display sleep during automatic switching and releases the hold after the return attempt, even if the monitor fails to respond. It leaves system power settings unchanged.
+
+KeyRaft tries to restore the Mac input up to three times, checking the reported input after each write. Choose one or two attempts for a shorter wait. A confirmed input code cannot guarantee a visible picture. Keep the physical selector accessible.
+
+## 4. Test a round trip
 
 1. Return the monitor to the Mac. Enter **Destination input** and enable **Follow input sharing**. Check the confirmation message.
 2. Choose **My desk → Share input**. Wait for the second desktop. The first handoff checks the current Mac input, attempts a write, then reads it back.

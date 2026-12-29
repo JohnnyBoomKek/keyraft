@@ -9,6 +9,10 @@ struct Profile: Codable, Identifiable {
   var speed = 1.0
   var invert = false
   var monitor = false
+  // Missing values keep profiles from earlier releases readable.
+  var keepDisplayAwake: Bool?
+  var returnAttempts: Int?
+  var attempts: Int { min(3, max(1, returnAttempts ?? 3)) }
   var serial = ""
   var home = "15"
   var away = "17"
@@ -25,11 +29,13 @@ enum Page: String, CaseIterable {
   case setup = "Devices"
   case display = "Display"
   case input = "Controls"
+  case settings = "Settings"
   var icon: String {
     switch self {
     case .desk: return "rectangle.on.rectangle"
     case .setup: return "laptopcomputer"
     case .display: return "display"
+    case .settings: return "gearshape"
     case .input: return "slider.horizontal.3"
     }
   }
@@ -64,7 +70,8 @@ enum DDC {
     var errorDescription: String? { message }
   }
   // Access only on the serial display queue. A failed preflight must never switch inputs.
-  static var attempted = false
+  private static var displayActivity: NSObjectProtocol?
+  private static var attempted = false
   static func switchTo(
     _ p: Profile, home: Bool, execute: ([String]) throws -> String = run,
     settle: () -> Void = { Thread.sleep(forTimeInterval: 2) }
@@ -79,15 +86,37 @@ enum DDC {
       guard Int(current) == Int(p.home) else {
         throw Failure("Current input differs from the Mac input. No switch attempted.")
       }
+      attempted = true
+      if p.keepDisplayAwake ?? true {
+        displayActivity = ProcessInfo.processInfo.beginActivity(
+          options: .idleDisplaySleepDisabled,
+          reason: "Keep the Mac video signal available during sharing")
+      }
     }
-    attempted = !home
-    _ = try execute(base + ["set", "input", target])
-    settle()
-    let actual = try execute(base + ["get", "input"])
-    guard Int(actual) == Int(target) else {
-      throw Failure("Requested input \(target), display reported \(actual).")
+    defer {
+      if home {
+        attempted = false
+        if let activity = displayActivity { ProcessInfo.processInfo.endActivity(activity) }
+        displayActivity = nil
+      }
     }
-    return "Display confirmed input \(target)."
+    // Some displays take several seconds to accept commands on an inactive input.
+    var retries = home ? p.attempts - 1 : 0
+    while true {
+      do {
+        _ = try execute(base + ["set", "input", target])
+        settle()
+        let actual = try execute(base + ["get", "input"])
+        guard Int(actual) == Int(target) else {
+          throw Failure("Requested input \(target), display reported \(actual).")
+        }
+        return "Display confirmed input \(target)."
+      } catch {
+        guard retries > 0 else { throw error }
+        retries -= 1
+        settle()
+      }
+    }
   }
 }
 @MainActor final class Desk: ObservableObject {

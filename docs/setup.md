@@ -63,6 +63,8 @@ open ~/Applications/KeyRaft.app
 
 Use one installed copy. This build is locally signed. Changes to the binary or location may require granting permission again.
 
+Open **Settings** in the sidebar or the keyboard menu in the menu bar. With KeyRaft active, **Command + comma** opens the same page. Choose the destination at the top. Profile changes save automatically.
+
 1. Open **Devices** and select **Linux receiver**. Click **Load paired devices**, allow Bluetooth, then choose the computer you want to control. You can also type the **Linux controller address**.
 2. From **My desk**, click **Test link**. The app sends four heartbeats. A successful reply proves the Bluetooth path is open. It does not measure end-to-end typing latency.
 3. In **Devices**, choose **Allow** and enable KeyRaft under **Privacy & Security → Accessibility**. Return to the app.

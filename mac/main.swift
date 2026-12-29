@@ -27,14 +27,15 @@ import SwiftUI
     item.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "KeyRaft")
     let menu = NSMenu()
     for (title, selector) in [
-      ("Open KeyRaft", #selector(show)), ("Toggle sharing", #selector(toggle)),
+      ("Open KeyRaft", #selector(show)), ("Settings…", #selector(settings)),
+      ("Toggle sharing", #selector(toggle)),
       ("Quit KeyRaft", #selector(quit)),
     ] {
       let entry = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
       entry.target = self
     }
     item.menu = menu
-    show()
+    if CommandLine.arguments.contains("--settings") { settings() } else { show() }
   }
   private func installMenus() {
     let root = NSMenu()
@@ -47,6 +48,8 @@ import SwiftUI
     let app = submenu("KeyRaft")
     app.addItem(withTitle: "Show KeyRaft", action: #selector(show), keyEquivalent: "0").target =
       self
+    app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+    app.addItem(.separator())
     app.addItem(
       withTitle: "Hide KeyRaft", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     app.addItem(.separator())
@@ -70,6 +73,10 @@ import SwiftUI
   @objc func show() {
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
+  }
+  @objc func settings() {
+    if desk.idle && !desk.busy { desk.page = .settings }
+    show()
   }
   @objc func toggle() { desk.toggle() }
   @objc func quit() {
@@ -106,6 +113,12 @@ MainActor.assumeIsolated {
     precondition(!Profile(address: "invalid").valid)
     precondition(!Profile(serial: "x", home: "15", away: "15").validMonitor)
     precondition(!Profile(serial: "x", away: "0").validMonitor)
+    var legacy = try! JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(target))
+    precondition(legacy.attempts == 3 && legacy.keepDisplayAwake == nil)
+    legacy.returnAttempts = 0
+    precondition(legacy.attempts == 1)
+    legacy.returnAttempts = 20
+    precondition(legacy.attempts == 3)
     var writes: [String] = []
     var input = "15"
     let fake: ([String]) throws -> String = { args in
@@ -128,7 +141,43 @@ MainActor.assumeIsolated {
     } catch {}
     try! change(true)
     precondition(writes.count == 2)
-    print("Profile and monitor round-trip checks passed")
+    input = "15"
+    try! change(false)
+    var attempts = 0
+    let delayed: ([String]) throws -> String = { args in
+      if args.contains("set") {
+        attempts += 1
+        if attempts == 1 { throw DDC.Failure("No signal") }
+        if attempts == 2 { return "" }
+      }
+      return try fake(args)
+    }
+    _ = try! DDC.switchTo(target, home: true, execute: delayed, settle: {})
+    precondition(attempts == 3 && input == "15")
+    try! change(false)
+    attempts = 0
+    do {
+      _ = try DDC.switchTo(target, home: true, execute: { _ in
+        attempts += 1
+        throw DDC.Failure("Disconnected")
+      }, settle: {})
+      fatalError("Unexpected restoration")
+    } catch { precondition(attempts == 3) }
+    try! change(true)
+    precondition(input == "17")
+    legacy.returnAttempts = 1
+    legacy.keepDisplayAwake = false
+    input = "15"
+    _ = try! DDC.switchTo(legacy, home: false, execute: fake, settle: {})
+    attempts = 0
+    do {
+      _ = try DDC.switchTo(legacy, home: true, execute: { _ in
+        attempts += 1
+        throw DDC.Failure("Disconnected")
+      }, settle: {})
+      fatalError("Unexpected restoration")
+    } catch { precondition(attempts == 1) }
+    print("Profile, monitor round-trip and recovery checks passed")
     exit(0)
   }
   if CommandLine.arguments.contains("--art") {
@@ -137,6 +186,20 @@ MainActor.assumeIsolated {
       render(
         Dashboard(d: d).environment(\.colorScheme, mode),
         "docs/images/desk-\(mode == .dark ? "dark":"light").png", 2)
+    }
+    // AppKit-backed controls and scroll views need a native hosting view.
+    for mode in [ColorScheme.light, .dark] {
+      for page in [Page.settings, .display, .setup, .input] {
+        d.page = page
+        let host = NSHostingView(rootView: Dashboard(d: d).environment(\.colorScheme, mode))
+        host.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: 824, height: 632)
+        host.layoutSubtreeIfNeeded()
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let path = "build/\(page.rawValue)-\(mode == .dark ? "dark":"light").png"
+        try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+      }
     }
     render(Mark().frame(width: 820, height: 820).padding(102), "build/icon.png", 1)
     exit(0)

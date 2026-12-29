@@ -75,13 +75,14 @@ struct Dashboard: View {
           ScrollView {
             VStack(alignment: .leading, spacing: 14) {
               switch d.page {
+              case .settings: settings
               case .setup: setup
               case .display: display
               case .input: input
               case .desk: EmptyView()
               }
             }.padding(1).padding(.bottom, 14)
-          }.disabled(!d.idle || d.busy)
+          }.id(d.page).disabled(!d.idle || d.busy)
         }
         Spacer(minLength: 0)
       }.padding(29).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -248,6 +249,49 @@ struct Dashboard: View {
           string: "https://github.com/JohnnyBoomKek/keyraft/blob/main/docs/setup.md")!)
     }
   }
+  func settingsLink(_ page: Page, _ detail: String) -> some View {
+    Button {
+      d.page = page
+    } label: {
+      HStack {
+        row(page.icon, page.rawValue, detail)
+        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+  @ViewBuilder var settings: some View {
+    HStack {
+      Text("Destination").fontWeight(.medium)
+      Spacer()
+      profilePicker
+    }
+    VStack(alignment: .leading, spacing: 13) {
+      settingsLink(.setup, "Profiles, Bluetooth pairing and permissions")
+      Divider()
+      settingsLink(.display, d.p.monitor
+        ? "Mac input \(d.p.home) → destination input \(d.p.away)"
+        : "Automatic switching is off · Configure monitor inputs")
+      Divider()
+      settingsLink(.input, "Shortcut · \(d.shortcutName)    Pointer speed · \(String(format: "%.2f×", d.p.speed))")
+    }.card()
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Monitor recovery").font(.headline)
+      Toggle("Keep the Mac display awake while sharing", isOn: Binding(
+        get: { d.p.keepDisplayAwake ?? true },
+        set: { d.profiles[d.index].keepDisplayAwake = $0 }))
+      HStack {
+        Text("Attempts to restore the Mac input")
+        Spacer()
+        Picker("Return attempts", selection: Binding(
+          get: { d.p.attempts }, set: { d.profiles[d.index].returnAttempts = $0 })) {
+          ForEach(1...3, id: \.self) { Text(String($0)).tag($0) }
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 120)
+      }
+      Text("Applies when Follow input sharing is enabled in Display.")
+        .font(.callout).foregroundStyle(.secondary)
+    }.card()
+    Text("Changes save automatically on this Mac.").foregroundStyle(.secondary)
+  }
   @ViewBuilder var display: some View {
     profilePicker
     VStack(alignment: .leading, spacing: 13) {
@@ -275,6 +319,11 @@ struct Dashboard: View {
       }
       HStack {
         Button(d.p.serial.isEmpty ? "List displays" : "Read input") { d.inspect() }
+        Button("Swap inputs") {
+          let home = d.p.home
+          d.profiles[d.index].home = d.p.away
+          d.profiles[d.index].away = home
+        }
         Menu("Presets") {
           Button("Standard · DP to HDMI 1") {
             d.profiles[d.index].home = "15"
